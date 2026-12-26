@@ -20,54 +20,8 @@ source_repo_file <- function(...) {
   sys.source(path, envir = globalenv())
 }
 
-description_imports <- function() {
-  desc <- read.dcf(file.path(repo_root, "DESCRIPTION"))[1, , drop = TRUE]
-  import_text <- desc[["Imports"]]
-  if (is.null(import_text) || is.na(import_text) || !nzchar(import_text)) {
-    return(character())
-  }
-
-  imports <- unlist(strsplit(import_text, ",", fixed = TRUE), use.names = FALSE)
-  imports <- trimws(gsub("\\s*\\([^)]*\\)", "", imports))
-  imports[nzchar(imports)]
-}
-
-recommended_or_base_packages <- function() {
-  installed <- utils::installed.packages()
-  rownames(installed)[installed[, "Priority"] %in% c("base", "recommended")]
-}
-
-report_missing_imports <- function() {
-  imports <- setdiff(description_imports(), recommended_or_base_packages())
-  missing <- imports[!vapply(imports, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(missing)) {
-    message(
-      "Missing non-base/non-recommended DESCRIPTION Imports: ",
-      paste(missing, collapse = ", ")
-    )
-  } else {
-    message("All non-base/non-recommended DESCRIPTION Imports are installed.")
-  }
-  invisible(missing)
-}
-
-try_load_namespace <- function() {
-  if (requireNamespace("pkgload", quietly = TRUE)) {
-    return(tryCatch(
-      {
-        pkgload::load_all(repo_root, quiet = TRUE)
-        TRUE
-      },
-      error = function(e) {
-        message("Could not load ggNetView namespace with pkgload: ", conditionMessage(e))
-        FALSE
-      }
-    ))
-  }
-
-  message("pkgload is not installed; cannot fully load ggNetView namespace for smoke workflow.")
-  FALSE
-}
+.ggnetview_backend <- asNamespace("ggNetView")
+stopifnot(getNamespaceVersion(.ggnetview_backend) == "0.3.0")
 
 assert_app_ok <- function(result, step) {
   if (isTRUE(result$ok)) {
@@ -121,12 +75,6 @@ phase2_env_spec <- function() {
   list(spec = as.data.frame(spec, check.names = FALSE), env = env)
 }
 
-report_missing_imports()
-namespace_loaded <- try_load_namespace()
-if (!namespace_loaded) {
-  message("Continuing through app adapters to expose the first real workflow failure.")
-}
-
 source_repo_file("R", "app_validation.R")
 source_repo_file("R", "app_registry.R")
 source_repo_file("R", "app_adapters.R")
@@ -137,7 +85,7 @@ source_repo_file("R", "app_compare_environment.R")
 source_repo_file("R", "app_gallery_presets.R")
 source_repo_file("R", "app_exports.R")
 source_repo_file("R", "app_smoke_coverage.R")
-source_repo_file("R", "apply_transform_method.R")
+
 
 coverage <- smoke_coverage_new("manual_workflow")
 record_coverage <- function(manual_area, workflow, evidence) {
@@ -162,7 +110,7 @@ if (length(missing_types)) {
 }
 
 matrix_item <- first_registry_item(registry, type = "matrix", name = "gallery_matrix")
-sample_metadata_item <- first_registry_item(registry, type = "sample_metadata", name = "gallery_sample_metadata")
+sample_metadata_item <- first_registry_item(registry, type = "sample_metadata", name = "gallery_grouped_metadata")
 graph_item <- first_registry_item(registry, type = "graph", name = "gallery_matrix_graph")
 graph <- graph_item$data
 
@@ -195,11 +143,11 @@ plot_circle <- safe_plot_ggnetview(graph, params = list(layout = "circle"))
 assert_app_ok(plot_circle, "Visual Lab circle layout")
 
 visual_lab_manual_layouts <- list(
-  circle_outline = list(layout = "circle_outline", layout.module = "adjacent"),
-  square_outline = list(layout = "square_outline", layout.module = "adjacent"),
-  circular_modules_petal = list(layout = "circular_modules_equal_petal_layout", layout.module = "order"),
-  circular_modules_star = list(layout = "circular_modules_star_layout", layout.module = "order"),
-  rightiso_layers = list(layout = "rightiso_layers", layout.module = "adjacent")
+  circle_outline = list(layout = "circle_outline", layout_module = "adjacent"),
+  square_outline = list(layout = "square_outline", layout_module = "adjacent"),
+  circular_modules_petal = list(layout = "circular_modules_equal_petal_layout", layout_module = "order"),
+  circular_modules_star = list(layout = "circular_modules_star_layout", layout_module = "order"),
+  rightiso_layers = list(layout = "rightiso_layers", layout_module = "adjacent")
 )
 for (layout_name in names(visual_lab_manual_layouts)) {
   layout_result <- safe_plot_ggnetview(graph, params = visual_lab_manual_layouts[[layout_name]])
@@ -253,7 +201,7 @@ assert_app_ok(multi, "multi-network comparison")
 record_coverage("07", "Network compare", "Ran ggNetView_multi_link comparison between two graph objects.")
 
 multi_group <- safe_multi_group_network(
-  matrix_item$data,
+  first_registry_item(registry, type = "matrix", name = "gallery_grouped_matrix")$data,
   group_info = sample_metadata_item$data,
   params = list(r.threshold = 0.2, p.threshold = 1)
 )

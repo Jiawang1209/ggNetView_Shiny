@@ -13,55 +13,23 @@ biological and ecological networks.
 
 </br> </br> </br>
 
-## Installation
-
-You can install the development version of ggNetView from
-[GitHub](https://github.com/) with:
-
-    # install.packages("devtools")
-    devtools::install_github("Jiawang1209/ggNetView")
-
 ## Run the Shiny app
 
-This repository now contains the ggNetView Shiny application directly.
-During development or deployment, run:
+本项目的中文工作台使用**已安装的 ggNetView 0.3.0**。请先在当前 R 中确认版本。
+仓库根目录保留历史 0.2.0 包源码，请勿用本目录覆盖已安装的 ggNetView。
 
-``` r
+```r
+stopifnot(packageVersion("ggNetView") == "0.3.0")
 shiny::runApp("inst/app")
 ```
 
-After installing/loading the package-style project, run:
+macOS 可双击 `run_app.command`。首次使用可在「网络工作台」切换布局，点击「编辑绘图」导出图形和复现脚本，或在「示例库」直接运行分析。
 
-``` r
-ggNetView::launch_ggNetView()
-```
+[工作台使用说明、数据格式和验证方法](WORKBENCH.md) · [ggNetView 包源码](https://github.com/Jiawang1209/ggNetView)
 
-### Local Shiny Development
+## Package examples
 
-This project should be verified with the system R runtime that has the
-ggNetView dependency stack installed:
-
-```bash
-make shiny-startup
-make shiny-test-helpers
-make shiny-smoke
-make shiny-build
-make shiny-run
-```
-
-The Makefile defaults to `/usr/local/bin/R` and `/usr/local/bin/Rscript`.
-
-### Current Shiny Workflow
-
-1. Load the bundled example matrix or upload a CSV/TSV/TXT table in Data Hub.
-2. Build a graph from a matrix, adjacency matrix, or edge table in Graph Builder.
-3. Run optional RMT threshold scans and RMT-assisted graph builds in RMT Builder.
-4. Inspect graph summary, nodes, and edges in Graph Explorer.
-5. Draw and register a ggNetView plot in Visual Lab.
-6. Calculate topology and robustness outputs in Topology Results.
-7. Compare multiple graph objects in Network Compare.
-8. Run environment-link, Mantel, module heatmap, and triple-heatmap workflows in Environment Links.
-9. Export objects, parameters, tables, plots, and the object manifest in Export Center.
+以下保留原仓库的 R 包用例。工作台的当前参数和代码以绘图页导出的脚本为准。
 
 ## Example1
 

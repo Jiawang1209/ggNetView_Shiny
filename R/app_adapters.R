@@ -47,6 +47,10 @@ local_source_env <- function(root) {
 }
 
 resolve_ggnetview_function <- function(name) {
+  if (exists(".ggnetview_backend", inherits = TRUE)) {
+    return(get0(name, envir = .ggnetview_backend, mode = "function", inherits = FALSE))
+  }
+  # The legacy package unit tests can also exercise a standalone source tree.
   source_roots <- unique(normalizePath(c(
     getwd(),
     file.path(getwd(), "..", ".."),
@@ -55,6 +59,9 @@ resolve_ggnetview_function <- function(name) {
   source_roots <- source_roots[!is.na(source_roots)]
 
   for (root in source_roots) {
+    # A test fixture may contain a standalone helper. Never load the bundled
+    # historical package in place of the installed ggNetView release.
+    if (file.exists(file.path(root, "DESCRIPTION"))) next
     source_path <- file.path(root, "R", paste0(name, ".R"))
     if (file.exists(source_path)) {
       env <- local_source_env(root)
@@ -148,7 +155,8 @@ safe_plot_ggnetview <- function(graph, params = list()) {
   }
 
   safe_call(
-    do.call(fn, c(list(graph), params)),
+    # Keep unevaluated plotting arguments independent of the Shiny session.
+    do.call(fn, c(list(graph), params), envir = baseenv()),
     "Failed to generate ggNetView plot."
   )
 }
@@ -208,5 +216,5 @@ safe_magnified_subgraph <- function(graph, select_module = NULL, full_layout = "
          full_layout = full_layout, sub_layout = sub_layout),
     params
   )
-  safe_call(do.call(fn, args), "Failed to build magnified subgraph figure.")
+  safe_call(do.call(fn, args, envir = baseenv()), "Failed to build magnified subgraph figure.")
 }

@@ -110,3 +110,15 @@ test_that("registry_count is reactive-aware", {
     expect_equal(count(), 1L)
   })
 })
+
+test_that("preloaded fixtures preserve selection and user names never control activation", {
+  shiny::isolate({
+    registry <- registry_new()
+    graph <- igraph::make_ring(5)
+    first <- registry_add(registry, "example", "graph", graph)
+    registry_add(registry, "another", "graph", graph, activate = FALSE)
+    expect_identical(registry$active_graph, first$id)
+    custom <- registry_add(registry, "gallery_custom", "graph", graph)
+    expect_identical(registry$active_graph, custom$id)
+  })
+})

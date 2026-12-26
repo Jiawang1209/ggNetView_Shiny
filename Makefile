@@ -1,33 +1,41 @@
 R ?= /usr/local/bin/R
 RSCRIPT ?= /usr/local/bin/Rscript
+OUT ?= ../ggNetView-Shiny-0.3.0.zip
 
-.PHONY: shiny-startup shiny-smoke shiny-manual-smoke shiny-browser-smoke shiny-builder-smoke shiny-analysis-smoke shiny-smoke-all shiny-build shiny-test-helpers shiny-run
+.PHONY: shiny-startup shiny-smoke shiny-manual-smoke shiny-browser-smoke shiny-builder-smoke shiny-analysis-smoke shiny-smoke-all shiny-layouts shiny-build shiny-test-helpers shiny-run package-build
 
 shiny-startup:
-	cd inst/app && $(RSCRIPT) ../../tests/run_shiny_app_startup.R
+	$(RSCRIPT) --vanilla tests/run_shiny_app_startup.R
 
 shiny-smoke:
-	$(RSCRIPT) tests/run_shiny_core_workflow_smoke.R
+	$(RSCRIPT) --vanilla tests/run_shiny_core_workflow_smoke.R
 
 shiny-manual-smoke:
-	$(RSCRIPT) tests/run_shiny_manual_workflow_smoke.R
+	$(RSCRIPT) --vanilla tests/run_shiny_manual_workflow_smoke.R
 
 shiny-browser-smoke:
-	NOT_CRAN=true $(RSCRIPT) tests/run_shiny_phase2_workflow_smoke.R
+	$(RSCRIPT) --vanilla tests/run_workbench_browser.R
+
+shiny-layouts:
+	$(RSCRIPT) --vanilla tests/run_workbench_layouts.R
 
 shiny-builder-smoke:
-	NOT_CRAN=true $(RSCRIPT) tests/run_shiny_graph_builder_modes_smoke.R
+	$(RSCRIPT) --vanilla tests/run_workbench_tests.R '^workbench-(builders|replay)'
 
 shiny-analysis-smoke:
-	NOT_CRAN=true $(RSCRIPT) tests/run_shiny_analysis_export_smoke.R
-
-shiny-smoke-all: shiny-startup shiny-smoke shiny-manual-smoke shiny-browser-smoke shiny-builder-smoke shiny-analysis-smoke
-
-shiny-build:
-	$(R) CMD build . --no-build-vignettes --no-manual
+	$(RSCRIPT) --vanilla tests/run_workbench_tests.R '^workbench-(metrics|compare)'
 
 shiny-test-helpers:
-	$(RSCRIPT) -e 'library(testthat); source("R/app_registry.R"); source("R/app_validation.R"); source("R/app_adapters.R"); source("R/app_exports.R"); source("R/launch_ggNetView.R"); source("tests/testthat/test-app-registry.R"); source("tests/testthat/test-app-adapters.R"); source("tests/testthat/test-app-validation.R"); source("tests/testthat/test-app-exports.R"); source("tests/testthat/test-launch.R"); source("tests/testthat/test-shiny-files.R"); source("tests/testthat/test-shiny-modules.R"); if (file.exists("tests/testthat/test-shiny-workflow-helpers.R")) source("tests/testthat/test-shiny-workflow-helpers.R")'
+	$(RSCRIPT) --vanilla tests/run_workbench_tests.R
+
+shiny-smoke-all: shiny-startup shiny-smoke shiny-manual-smoke shiny-test-helpers shiny-layouts shiny-browser-smoke
+
+shiny-build:
+	$(RSCRIPT) --vanilla tools/package_workbench.R "$(OUT)"
+
+# Only for maintaining the legacy R package sources in this checkout.
+package-build:
+	$(R) CMD build . --no-build-vignettes --no-manual
 
 shiny-run:
-	$(RSCRIPT) -e 'shiny::runApp("inst/app", launch.browser = TRUE)'
+	$(RSCRIPT) --vanilla -e 'shiny::runApp("inst/app", launch.browser = TRUE)'

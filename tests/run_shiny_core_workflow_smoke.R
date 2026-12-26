@@ -19,54 +19,8 @@ source_repo_file <- function(...) {
   sys.source(path, envir = globalenv())
 }
 
-description_imports <- function() {
-  desc <- read.dcf(file.path(repo_root, "DESCRIPTION"))[1, , drop = TRUE]
-  import_text <- desc[["Imports"]]
-  if (is.null(import_text) || is.na(import_text) || !nzchar(import_text)) {
-    return(character())
-  }
-
-  imports <- unlist(strsplit(import_text, ",", fixed = TRUE), use.names = FALSE)
-  imports <- trimws(gsub("\\s*\\([^)]*\\)", "", imports))
-  imports[nzchar(imports)]
-}
-
-recommended_or_base_packages <- function() {
-  installed <- utils::installed.packages()
-  rownames(installed)[installed[, "Priority"] %in% c("base", "recommended")]
-}
-
-report_missing_imports <- function() {
-  imports <- setdiff(description_imports(), recommended_or_base_packages())
-  missing <- imports[!vapply(imports, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(missing)) {
-    message(
-      "Missing non-base/non-recommended DESCRIPTION Imports: ",
-      paste(missing, collapse = ", ")
-    )
-  } else {
-    message("All non-base/non-recommended DESCRIPTION Imports are installed.")
-  }
-  invisible(missing)
-}
-
-try_load_namespace <- function() {
-  if (requireNamespace("pkgload", quietly = TRUE)) {
-    return(tryCatch(
-      {
-        pkgload::load_all(repo_root, quiet = TRUE)
-        TRUE
-      },
-      error = function(e) {
-        message("Could not load ggNetView namespace with pkgload: ", conditionMessage(e))
-        FALSE
-      }
-    ))
-  }
-
-  message("pkgload is not installed; cannot fully load ggNetView namespace for smoke workflow.")
-  FALSE
-}
+.ggnetview_backend <- asNamespace("ggNetView")
+stopifnot(getNamespaceVersion(.ggnetview_backend) == "0.3.0")
 
 assert_app_ok <- function(result, step) {
   if (isTRUE(result$ok)) {
@@ -81,16 +35,10 @@ assert_app_ok <- function(result, step) {
   stop(paste(details, collapse = "\n"), call. = FALSE)
 }
 
-report_missing_imports()
-namespace_loaded <- try_load_namespace()
-if (!namespace_loaded) {
-  message("Continuing through app adapters to expose the first real workflow failure.")
-}
-
 source_repo_file("R", "app_validation.R")
 source_repo_file("R", "app_adapters.R")
 source_repo_file("R", "app_exports.R")
-source_repo_file("R", "apply_transform_method.R")
+
 source_repo_file("inst", "app", "modules", "mod_graph_builder.R")
 
 if (requireNamespace("magrittr", quietly = TRUE)) {

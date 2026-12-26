@@ -1,7 +1,7 @@
 visual_lab_layout_choices <- function() {
   list(
     "General" = c(
-      "nicely", "nicely1", "fr", "fr1", "fr2", "kk", "gephi", "stress", "lgl", "randomly"
+      "circlepack", "pack", "nicely", "nicely1", "fr", "fr1", "fr2", "kk", "gephi", "stress", "lgl", "randomly"
     ),
     "Geometric" = c(
       "circle", "circle_outline", "grid", "diamond", "diamond_outline", "rectangle",
@@ -9,6 +9,8 @@ visual_lab_layout_choices <- function() {
       "star_concentric", "petal", "petal2", "heart_centered", "rightiso_layers"
     ),
     "Circular modules" = c(
+      "circular_modules_grid_layout",
+      "circular_modules_equal_grid_layout",
       "circular_modules_gephi_layout",
       "circular_modules_equal_gephi_layout",
       "circular_modules_petal_layout",
@@ -33,8 +35,11 @@ visual_lab_layout_choices <- function() {
     "Multipartite" = c(
       "bipartite_layout",
       "bipartite_gephi_layout",
+      "tripartite_layout",
       "tripartite_gephi_layout",
       "tripartite_equal_gephi_layout",
+      "cross_quadripartite_gephi_layout",
+      "cross_quadripartite_equal_gephi_layout",
       "quadripartite_gephi_layout",
       "quadripartite_equal_gephi_layout",
       "pentapartite_gephi_layout",
@@ -67,404 +72,327 @@ visual_layout_smoke_cases <- function(choices = visual_lab_layout_choices()) {
   )
 }
 
-visual_lab_params <- function(
-  layout,
-  layout_module = "adjacent",
-  show_labels,
-  label_layout,
-  label_wrap_width,
-  label_outer_pad = 0.4,
-  bandwidth_scale,
-  point_size_min = 1,
-  point_size_max = 10,
-  add_group_outer = FALSE,
-  drop_others = FALSE,
-  seed = 1115,
-  node_add = 7,
-  ring_n = NULL,
-  r = 1,
-  center = TRUE,
-  shrink = 1,
-  inner_shrink = 1,
-  k_nn = 8,
-  push_others_delta = 0,
-  jitter = FALSE,
-  jitter_sd = 0.1,
-  plot_line = TRUE,
-  curve = FALSE,
-  curvature = 0.25,
-  linealpha = 0.25,
-  linecolor = "grey70",
-  pointlabel = "",
-  pointlabelsize = 5
-) {
-  normalize_positive_number <- function(value, default, min = NULL, max = NULL) {
-    value <- suppressWarnings(as.numeric(value))
-    if (length(value) != 1L || is.na(value) || !is.finite(value) || value <= 0) {
-      value <- default
-    }
-    if (!is.null(min)) {
-      value <- max(value, min)
-    }
-    if (!is.null(max)) {
-      value <- min(value, max)
-    }
-    value
-  }
-  normalize_nonnegative_number <- function(value, default, max = NULL) {
-    value <- suppressWarnings(as.numeric(value))
-    if (length(value) != 1L || is.na(value) || !is.finite(value) || value < 0) {
-      value <- default
-    }
-    if (!is.null(max)) {
-      value <- min(value, max)
-    }
-    value
-  }
-  normalize_positive_integer <- function(value, default, min = 1L, max = NULL) {
-    as.integer(round(normalize_positive_number(value, default = default, min = min, max = max)))
-  }
-  normalize_optional_positive_integer <- function(value, default = NULL, min = 1L, max = NULL) {
-    if (is.null(value) || length(value) == 0L || identical(value, "")) {
-      return(default)
-    }
-    value <- suppressWarnings(as.numeric(value))
-    if (length(value) != 1L || is.na(value) || !is.finite(value) || value <= 0) {
-      return(default)
-    }
-    as.integer(round(normalize_positive_number(value, default = value, min = min, max = max)))
-  }
-  normalize_alpha <- function(value, default) {
-    normalize_positive_number(value, default = default, min = 0, max = 1)
-  }
-  normalize_color <- function(value, default) {
-    if (is.null(value) || length(value) != 1L || !nzchar(trimws(as.character(value)))) {
-      return(default)
-    }
-    as.character(value)
-  }
-  normalize_pointlabel <- function(value) {
-    if (is.null(value) || length(value) != 1L || !nzchar(trimws(as.character(value)))) {
-      return(NULL)
-    }
-    as.character(value)
-  }
+visual_lab_plot_dimension <- function(value, default, min = 1, max = 30) {
+  value <- suppressWarnings(as.numeric(value))
+  if (length(value) != 1L || !is.finite(value) || value <= 0) return(default)
+  min(max(value, min), max)
+}
 
+visual_lab_params <- function(input, graph) {
+  v <- igraph::vertex_attr_names(graph)
+  e <- igraph::edge_attr_names(graph)
+  field <- function(value, choices, fallback) {
+    if (length(value) == 1 && value %in% choices) value else fallback
+  }
+  color <- function(value) {
+    tryCatch(grDevices::col2rgb(value), error = function(e) stop("无法识别颜色 ", value, call. = FALSE))
+    value
+  }
+  layout <- input$layout %||% "circlepack"
+  grouping <- field(input$group_by, c(v, "pie"), "Modularity")
+  fill <- field(input$node_fill, v, "Modularity")
+  size <- field(input$node_size, v, input$fixed_size %||% 3)
+  range <- c(input$point_size_min %||% 1, input$point_size_max %||% 6)
+  if (any(!is.finite(range)) || any(range < 0) || diff(range) < 0) stop("请检查节点尺寸范围。")
+  vals <- if (fill %in% v) igraph::vertex_attr(graph, fill)
+  palette <- NULL
+  if (length(vals) && !is.numeric(vals) && !identical(input$palette, "default")) {
+    palette <- preview_palette(as.character(vals), logo = !identical(input$palette, "workbench"))
+    if (identical(input$palette, "custom")) {
+      codes <- strsplit(trimws(input$custom_palette), "[,，[:space:]]+")[[1]]
+      if (!length(codes)) stop("请填写自定义颜色。")
+      palette[] <- rep(vapply(codes, color, ""), length.out = length(palette))
+    }
+  }
+  label <- trimws(input$pointlabel %||% "")
+  if (nzchar(label) && !grepl("^(ALL|top[1-9][0-9]*)$", label, ignore.case = TRUE))
+    stop("节点标签可填 ALL 或 topN，例如 top3。")
+  order_only <- grepl("partite|multirings", layout)
   list(
-    layout = if (is.null(layout) || !nzchar(layout)) "nicely" else layout,
-    layout.module = if (is.null(layout_module) || !nzchar(layout_module)) "adjacent" else layout_module,
-    node_add = normalize_positive_integer(node_add, default = 7L, min = 1L, max = 100L),
-    ring_n = normalize_optional_positive_integer(ring_n, default = NULL, min = 1L, max = 100L),
-    r = normalize_positive_number(r, default = 1, min = 0.01, max = 50),
-    center = isTRUE(center),
-    shrink = normalize_positive_number(shrink, default = 1, min = 0.01, max = 10),
-    inner_shrink = normalize_positive_number(inner_shrink, default = 1, min = 0.01, max = 10),
-    k_nn = normalize_positive_integer(k_nn, default = 8L, min = 1L, max = 100L),
-    push_others_delta = normalize_nonnegative_number(push_others_delta, default = 0, max = 50),
-    label = isTRUE(show_labels),
-    label_layout = if (is.null(label_layout) || !nzchar(label_layout)) "two_column" else label_layout,
-    label_wrap_width = normalize_positive_number(label_wrap_width, default = 18, min = 4, max = 80),
-    label_outer_pad = normalize_positive_number(label_outer_pad, default = 0.4, min = 0, max = 5),
-    bandwidth_scale = normalize_positive_number(bandwidth_scale, default = 1, min = 0.1, max = 5),
-    pointsize = c(
-      normalize_positive_number(point_size_min, default = 1, min = 0.1, max = 50),
-      normalize_positive_number(point_size_max, default = 10, min = 0.1, max = 50)
-    ),
-    add_group_outer = isTRUE(add_group_outer),
-    dropOthers = isTRUE(drop_others),
-    jitter = isTRUE(jitter),
-    jitter_sd = normalize_positive_number(jitter_sd, default = 0.1, min = 0.001, max = 5),
-    plot_line = isTRUE(plot_line),
-    curve = isTRUE(curve),
-    curvature = normalize_positive_number(curvature, default = 0.25, min = 0, max = 1),
-    linealpha = normalize_alpha(linealpha, default = 0.25),
-    linecolor = normalize_color(linecolor, default = "grey70"),
-    pointlabel = normalize_pointlabel(pointlabel),
-    pointlabelsize = normalize_positive_number(pointlabelsize, default = 5, min = 0.1, max = 50),
-    seed = as.integer(normalize_positive_number(seed, default = 1115, min = 1))
+    layout = layout, layout_module = if (order_only) "order" else input$layout_module %||% "order",
+    group_by = grouping, seed = input$seed %||% 1115,
+    node_fill = fill, node_fill_values = palette,
+    node_size = size, node_size_range = range, node_alpha = input$node_alpha %||% 1,
+    node_shape = as.integer(input$node_shape %||% 21), node_stroke = input$stroke %||% 0.2,
+    node_color = if (isTRUE(input$border)) color(input$border_color) else NULL,
+    node_label = if (nzchar(label)) label, node_label_size = input$pointlabelsize %||% 3,
+    node_jitter = isTRUE(input$jitter), node_jitter_sd = input$jitter_sd %||% 0.1,
+    show_edges = isTRUE(input$plot_line), edge_curve = isTRUE(input$curve),
+    edge_curvature = input$curvature %||% 0.25, edge_alpha = input$linealpha %||% 0.3,
+    edge_color = field(input$edge_color, e, color(input$linecolor %||% "grey70")),
+    edge_width = field(input$edge_width, e, input$fixed_width %||% 0.4),
+    edge_linetype = as.integer(input$line_type %||% 1),
+    module_label = isTRUE(input$show_labels), module_label_layout = input$label_layout %||% "two_column",
+    module_label_size = input$label_size %||% 4, module_label_wrap = input$label_wrap_width %||% 18,
+    module_label_pad = input$label_outer_pad %||% 0.4,
+    module_outline = isTRUE(input$module_outline), module_outline_method = input$outline_method %||% "spline",
+    module_outline_q = input$outline_q %||% 0.88, module_outline_bandwidth = input$bandwidth_scale %||% 2,
+    module_outline_width = input$outline_width %||% 0.5,
+    network_outline = isTRUE(input$add_group_outer), network_outline_color = color(input$outer_color %||% "grey60"),
+    drop_others = isTRUE(input$drop_others), hide_others = isTRUE(input$hide_others),
+    node_add = input$node_add %||% 7, r = input$layout_r %||% 1,
+    k_nn = input$k_nn %||% 12, shrink = input$shrink %||% 1, inner_shrink = input$inner_shrink %||% 1,
+    push_others_delta = input$push_others_delta %||% 0, anchor_dist = input$anchor_dist %||% 6,
+    angle = ggNetView::deg(input$angle %||% 0), orientation = input$orientation %||% "up",
+    scale = isTRUE(input$scale)
   )
 }
 
-visual_lab_params_json <- function(params) {
-  jsonlite::toJSON(params, auto_unbox = TRUE, pretty = TRUE)
-}
-
-visual_lab_plot_dimension <- function(value, default, min = 1, max = 30) {
-  value <- suppressWarnings(as.numeric(value))
-  if (length(value) != 1L || is.na(value) || !is.finite(value) || value <= 0) {
-    value <- default
-  }
-  value <- max(value, min)
-  min(value, max)
-}
-
-visual_lab_tip <- function(input_tag, text) {
-  bslib::tooltip(input_tag, text, placement = "right")
+visual_lab_code <- function(params, width = 9, height = 7, dpi = 300) {
+  params <- Filter(Negate(is.null), params)
+  paste(c("# ggNetView 0.3.0  ·  选择从结果导出的网络 RDS 文件",
+          "graph <- readRDS(file.choose())",
+          paste0("params <- ", paste(capture.output(dput(params)), collapse = "\n")),
+          "figure <- do.call(ggNetView::ggNetView, c(list(graph_obj = graph), params))",
+          "print(figure)",
+          "# 如需另存 PNG，请取消下一行的注释并按需修改文件名。",
+          sprintf('# ggplot2::ggsave("network.png", figure, width = %s, height = %s, dpi = %s, bg = "white"%s)',
+                  width, height, dpi, if (capabilities("cairo")) ', device = grDevices::png, type = "cairo"' else "")), collapse = "\n")
 }
 
 mod_visual_lab_ui <- function(id) {
-  ns <- shiny::NS(id)
-
-  # JS conditions for layout-aware parameter visibility. Module/ring controls
-  # only apply to circular-module, consensus-module, multipartite, and
-  # multirings layouts; nearest-neighbour placement only applies to the
-  # "adjacent" module-placement method.
-  module_layout_js <- sprintf(
-    paste0(
-      "(function(v){return v && (",
-      "v.indexOf('circular_modules')>=0 || v.indexOf('consensus_module')>=0 || ",
-      "v.indexOf('partite')>=0 || v.indexOf('multirings')>=0);})(input['%s'])"
-    ),
-    ns("layout")
-  )
-  adjacent_module_js <- sprintf("input['%s'] == 'adjacent'", ns("layout_module"))
-
+  ns <- NS(id)
+  num <- function(id, label, value, min = 0, max = NA, step = 0.1) {
+    numericInput(ns(id), label, value, min = min, max = max, step = step)
+  }
+  pick <- function(id, label, choices = character(), selected = NULL) selectInput(ns(id), label, choices, selected)
+  flag <- function(id, label, value = FALSE) checkboxInput(ns(id), label, value)
+  show_if <- function(condition, ...) conditionalPanel(condition, ..., ns = ns)
+  pair <- workbench_pair
+  layouts <- visual_lab_layout_choices()
+  names(layouts) <- c("常规布局", "几何布局", "环形模块", "多部网络", "专用布局")
   bslib::layout_sidebar(
+    fill = FALSE, fillable = FALSE,
     sidebar = bslib::sidebar(
-      open = TRUE,
-      width = 320,
-      bslib::accordion(
-        open = "Basics",
-        bslib::accordion_panel(
-          "Basics",
-          shiny::selectInput(ns("graph_id"), "Graph object", choices = character()),
-          shiny::selectInput(ns("layout"), "Layout", choices = visual_lab_layout_choices()),
-          shiny::selectInput(ns("layout_module"), "Module placement", choices = c("adjacent", "random", "order")),
-          shiny::checkboxInput(ns("show_labels"), "Show labels", value = FALSE),
-          shiny::numericInput(ns("point_size_min"), "Point size min", value = 1, min = 0.1, max = 50, step = 0.5),
-          shiny::numericInput(ns("point_size_max"), "Point size max", value = 10, min = 0.1, max = 50, step = 0.5),
-          shiny::numericInput(ns("seed"), "Seed", value = 1115, min = 1, step = 1)
+      width = 325, open = "always", title = "绘图设置",
+      pick("graph_id", "网络对象"),
+      pick("layout", "布局", layouts, "circlepack"),
+      show_if("!/partite|multirings|circlepack|dendrogram/.test(input.layout)",
+        pick("layout_module", "模块排列", c("按序排列" = "order", "相邻排列" = "adjacent", "随机排列" = "random"))),
+      show_if("/partite|multirings/.test(input.layout)",
+        helpText("此布局使用按序排列。多部网络需与分区数量匹配。")),
+      div(class = "lab-draw", actionButton(ns("draw"), "绘制并保存到工作区", class = "btn-primary w-100")),
+      bslib::accordion(open = FALSE, multiple = TRUE,
+        bslib::accordion_panel("节点与配色",
+          pick("node_fill", "按属性填色"),
+          pick("palette", "分类配色", c("ggNetView 标志色" = "logo", "工作台（原配色）" = "workbench",
+                                      "ggNetView 原生" = "default", "自定义" = "custom"), "logo"),
+          show_if("input.palette === 'custom'", textInput(ns("custom_palette"), "颜色序列，循环使用", "#6246D9, #0FB89B, #FA9840")),
+          pick("node_size", "节点大小"),
+          show_if("input.node_size !== ''", pair(num("point_size_min", "最小尺寸", 1), num("point_size_max", "最大尺寸", 6))),
+          show_if("input.node_size === ''", num("fixed_size", "固定尺寸", 3)),
+          pair(pick("node_shape", "形状", c("圆形" = 21, "方形" = 22, "菱形" = 23, "三角形" = 24, "倒三角" = 25)),
+               num("node_alpha", "不透明度", 1, 0, 1, 0.05)),
+          flag("border", "自定义描边", TRUE),
+          show_if("input.border", pair(textInput(ns("border_color"), "描边颜色", "#FFFFFF"), num("stroke", "描边宽度", 0.2))),
+          flag("jitter", "抖动位置"), show_if("input.jitter", num("jitter_sd", "抖动标准差", 0.1))
         ),
-        bslib::accordion_panel(
-          "Appearance",
-          shiny::selectInput(
-            ns("label_layout"),
-            "Label layout",
-            choices = c("two_column", "two_column_follow", "label_circle")
-          ),
-          shiny::numericInput(ns("label_wrap_width"), "Label wrap width", value = 18, min = 4, max = 80),
-          visual_lab_tip(
-            shiny::numericInput(ns("label_outer_pad"), "Label outer padding", value = 0.4, min = 0, max = 5, step = 0.05),
-            "Extra radial gap between the outermost ring of points and their labels."
-          ),
-          visual_lab_tip(
-            shiny::numericInput(ns("bandwidth_scale"), "Bandwidth scale", value = 1, min = 0.1, max = 5, step = 0.1),
-            "Group outlines are now drawn as 2D-KDE highest-density-region (HDR) contours. This scales the KDE smoothing bandwidth: higher = looser, smoother outlines. Sparse satellite/outlier nodes may fall outside the contour rather than pulling the boundary toward them."
-          ),
-          shiny::checkboxInput(ns("add_group_outer"), "Add group outer", value = FALSE),
-          shiny::checkboxInput(ns("drop_others"), "Drop Others", value = FALSE),
-          shiny::checkboxInput(ns("plot_line"), "Plot edges", value = TRUE),
-          shiny::checkboxInput(ns("curve"), "Curve edges", value = FALSE),
-          shiny::numericInput(ns("curvature"), "Edge curvature", value = 0.25, min = 0, max = 1, step = 0.05),
-          shiny::numericInput(ns("linealpha"), "Edge alpha", value = 0.25, min = 0, max = 1, step = 0.05),
-          shiny::textInput(ns("linecolor"), "Edge color", value = "grey70"),
-          shiny::textInput(ns("pointlabel"), "Point labels", value = ""),
-          shiny::numericInput(ns("pointlabelsize"), "Point label size", value = 5, min = 0.1, max = 50, step = 0.5),
-          shiny::numericInput(ns("plot_width"), "Plot width", value = 9, min = 1, max = 30, step = 0.5),
-          shiny::numericInput(ns("plot_height"), "Plot height", value = 6, min = 1, max = 30, step = 0.5)
-        ),
-        bslib::accordion_panel(
-          "Advanced layout",
-          shiny::checkboxInput(ns("jitter"), "Jitter points", value = FALSE),
-          visual_lab_tip(
-            shiny::numericInput(ns("jitter_sd"), "Jitter SD", value = 0.1, min = 0.001, max = 5, step = 0.01),
-            "Standard deviation of random point jitter; only applied when 'Jitter points' is on."
-          ),
-          shiny::conditionalPanel(
-            condition = adjacent_module_js,
-            visual_lab_tip(
-              shiny::numericInput(ns("k_nn"), "Nearest neighbors", value = 8, min = 1, max = 100, step = 1),
-              "Number of nearest neighbours used to place modules next to each other under the 'adjacent' placement method."
-            )
-          ),
-          shiny::conditionalPanel(
-            condition = module_layout_js,
-            visual_lab_tip(
-              shiny::numericInput(ns("node_add"), "Node add", value = 7, min = 1, max = 100, step = 1),
-              "Extra spacing budget added per module when arranging module rings."
-            ),
-            shiny::numericInput(ns("ring_n"), "Ring count", value = NA, min = 1, max = 100, step = 1),
-            shiny::numericInput(ns("layout_r"), "Layout radius", value = 1, min = 0.01, max = 50, step = 0.1),
-            shiny::checkboxInput(ns("center"), "Center node", value = TRUE),
-            visual_lab_tip(
-              shiny::numericInput(ns("shrink"), "Shrink", value = 1, min = 0.01, max = 10, step = 0.05),
-              "Scales the overall module ring outward/inward. <1 pulls modules toward the centre."
-            ),
-            visual_lab_tip(
-              shiny::numericInput(ns("inner_shrink"), "Inner shrink", value = 1, min = 0.01, max = 10, step = 0.05),
-              "Scales spacing of nodes WITHIN each module independently of the module ring."
-            ),
-            visual_lab_tip(
-              shiny::numericInput(ns("push_others_delta"), "Others offset", value = 0, min = 0, max = 50, step = 0.05),
-              "Pushes the 'Others' / unassigned group outward by this offset to separate it from real modules."
-            )
+        bslib::accordion_panel("连边样式",
+          flag("plot_line", "显示连边", TRUE),
+          show_if("input.plot_line",
+            pick("edge_color", "颜色映射"),
+            show_if("input.edge_color === ''", textInput(ns("linecolor"), "固定颜色", "#8C99B0")),
+            pick("edge_width", "线宽映射"),
+            show_if("input.edge_width === ''", num("fixed_width", "固定线宽", 0.4)),
+            pair(num("linealpha", "不透明度", 0.35, 0, 1, 0.05), pick("line_type", "线型", c("实线" = 1, "虚线" = 2, "点线" = 3))),
+            flag("curve", "弧线连边"), show_if("input.curve", num("curvature", "曲率", 0.25, -1, 1, 0.05))
           )
-        )
-      ),
-      shiny::actionButton(ns("draw"), "Draw", class = "w-100")
-    ),
-    bslib::card(
-      class = "visual-lab-preview-card",
-      bslib::card_header("Preview"),
-      shiny::div(
-        class = "visual-lab-plot-frame",
-        shinycssloaders::withSpinner(shiny::plotOutput(ns("plot"), height = "620px"), color = "#AE017E", type = 6)
-      ),
-      shiny::div(
-        class = "visual-lab-status",
-        shiny::verbatimTextOutput(ns("status"))
-      ),
-      shiny::div(
-        class = "ggnv-export-section",
-        shiny::tags$h5("Save Plot"),
-        shiny::div(
-          class = "ggnv-export-buttons",
-          shiny::downloadButton(ns("download_png"), "Download PNG"),
-          shiny::downloadButton(ns("download_pdf"), "Download PDF")
-        )
-      ),
-      bslib::accordion(
-        open = FALSE,
-        bslib::accordion_panel(
-          "Plot parameters",
-          shiny::verbatimTextOutput(ns("params"))
-        )
+        ),
+        bslib::accordion_panel("模块、轮廓与标签",
+          pick("group_by", "分组依据"),
+          flag("module_outline", "显示模块轮廓"),
+          show_if("input.module_outline",
+            pick("outline_method", "轮廓算法", c("spline", "kde", "mascarade")),
+            num("outline_width", "轮廓线宽", 0.5),
+            show_if("input.outline_method !== 'mascarade'", num("outline_q", "覆盖分位数", 0.88, 0.01, 1, 0.01)),
+            show_if("input.outline_method === 'kde'", num("bandwidth_scale", "核密度带宽系数", 2, 0.1))
+          ),
+          flag("add_group_outer", "显示网络外框"),
+          show_if("input.add_group_outer", textInput(ns("outer_color"), "外框颜色", "#8C99B0")),
+          flag("show_labels", "显示模块标签"),
+          show_if("input.show_labels",
+            pick("label_layout", "标签布局", c("two_column", "two_column_follow", "label_circle")),
+            pair(num("label_wrap_width", "换行字数", 18, 1, 100, 1), num("label_outer_pad", "外边距", 0.4)),
+            num("label_size", "标签字号", 4, 0.1)),
+          textInput(ns("pointlabel"), "节点标签", placeholder = "留空、ALL 或每组 top3"),
+          num("pointlabelsize", "节点字号", 3, 0.1),
+          flag("drop_others", "布局前移除 Others"),
+          show_if("!input.drop_others", flag("hide_others", "仅在图中隐藏 Others"))
+        ),
+        bslib::accordion_panel("布局几何与随机种子",
+          pair(num("seed", "随机种子", 1115, 0, 2147483647, 1), num("angle", "旋转角度 °", 0, -360, 360, 1)),
+          pick("orientation", "朝向", c("up", "down", "left", "right")),
+          show_if("input.layout_module === 'adjacent' && !/partite|multirings|circlepack/.test(input.layout)",
+                  num("k_nn", "最近邻数", 12, 1, 100, 1)),
+          pair(num("node_add", "每层增量", 7, 1, 100, 1), num("layout_r", "半径", 1, 0.01)),
+          pair(num("shrink", "模块间距", 1, 0.01), num("push_others_delta", "Others 偏移", 0)),
+          show_if("input.layout === 'WGCNA'", num("inner_shrink", "模块内部间距", 1, 0.01)),
+          show_if("/partite|circlepack/.test(input.layout)", num("anchor_dist", "锚点间距", 6, 0.01)),
+          show_if("/partite/.test(input.layout)", flag("scale", "缩放模块半径", TRUE))
+        ),
+        bslib::accordion_panel("导出尺寸",
+          pair(num("plot_width", "宽度（英寸）", 9, 1, 30, 0.5), num("plot_height", "高度（英寸）", 7, 1, 30, 0.5)),
+          pick("dpi", "PNG 分辨率", c(150, 300, 600), 300))
       )
+    ),
+    bslib::card(class = "visual-lab-preview-card", full_screen = TRUE,
+      bslib::card_header(div(class = "section-head", tags$h2("图形预览"),
+          show_if("output.has_plot", class = "ms-auto", div(class = "ggnv-export-buttons",
+              downloadButton(ns("download_png"), "PNG"), downloadButton(ns("download_pdf"), "PDF"),
+              if (requireNamespace("svglite", quietly = TRUE)) downloadButton(ns("download_svg"), "SVG"))))),
+      textOutput(ns("status")),
+      show_if("!output.has_plot",
+        ui_empty_state("palette", "等待绘制", "选好网络和布局后，点击「绘制并保存到工作区」即可预览和下载。")),
+      show_if("output.has_plot",
+        shinycssloaders::withSpinner(plotOutput(ns("plot"), height = "62vh"), type = 6),
+        bslib::accordion(open = FALSE,
+          bslib::accordion_panel("复现代码与参数",
+            downloadButton(ns("download_code"), "R 脚本"),
+            downloadButton(ns("download_graph"), "源网络 RDS"),
+            verbatimTextOutput(ns("code")), verbatimTextOutput(ns("params")))))
     )
   )
 }
 
 mod_visual_lab_server <- function(id, registry) {
-  shiny::moduleServer(id, function(input, output, session) {
-    unique_output_name <- function(base) {
-      suffix <- paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), "_", sprintf("%04d", sample.int(9999, 1)))
-      paste0(base, "_", suffix)
+  moduleServer(id, function(input, output, session) {
+    rendered <- reactiveVal()
+    output$has_plot <- reactive(!is.null(rendered()))
+    outputOptions(output, "has_plot", suspendWhenHidden = FALSE)
+    status <- reactiveVal("选择网络与布局，点击绘制。")
+    graph_item <- reactive({
+      req(input$graph_id)
+      item <- registry_get(registry, input$graph_id)
+      req(identical(item$type, "graph"))
+      item
+    })
+    observe({
+      choices <- registry_choices(registry, "graph")
+      selected <- common_graph_selection(registry, choices, isolate(input$graph_id))
+      updateSelectInput(session, "graph_id", choices = choices, selected = selected)
+    })
+    observeEvent(input$graph_id, {
+      item <- graph_item()
+      g <- item$data
+      attrs <- igraph::vertex_attr(g)
+      edges <- igraph::edge_attr(g)
+      numeric_names <- function(a) names(a)[vapply(a, is.numeric, logical(1))]
+      pick_attr <- function(id, attrs, preferred = "") {
+        updateSelectInput(session, id, choices = attrs,
+          selected = if (preferred %in% attrs) preferred else attrs[[1]])
+      }
+      pie <- identical(item$params$builder, "pie")
+      pick_attr("group_by", c(names(attrs), "饼图节点" = "pie"), if (pie) "pie" else "Modularity")
+      pick_attr("node_fill", names(attrs), "Modularity")
+      pick_attr("node_size", c("固定尺寸" = "", numeric_names(attrs)), "Degree")
+      pick_attr("edge_color", c("固定颜色" = "", names(edges)))
+      pick_attr("edge_width", c("固定线宽" = "", numeric_names(edges)))
+      if (pie) updateSelectInput(session, "layout", selected = "fr")
+      if (identical(item$params$builder, "enrich_go")) updateSelectInput(session, "layout", selected = "dendrogram")
+      if (!is.null(rendered()) && !identical(rendered()$item$id, item$id)) {
+        rendered(NULL)
+        status("网络已切换，请重新绘制。")
+      }
+    }, priority = 50)
+
+    draw <- function(item, params, save = TRUE) {
+      if (is.null(item) || !inherits(item$data, "igraph")) return(notify("请先选择网络。", "warning"))
+      if (identical(params, rendered()$params) && identical(item$created_at, rendered()$item$created_at)) {
+        plot <- rendered()$plot
+      } else {
+        result <- with_task_feedback(session, "绘制网络", session$ns("draw"), safe_plot_ggnetview(item$data, params))
+        if (!result$ok) {
+          status(paste("绘制失败，预览保留上次成功结果。", result$trace %||% result$message))
+          return(notify(status(), "error"))
+        }
+        plot <- result$value
+      }
+      name <- paste0(item$name, "_", params$layout)
+      if (save) {
+        name <- unique_registry_name(registry, name)
+        saved <- registry_add(registry, name, "plot", plot, source = item$id, params = params)
+        analysis_record(registry, "plot", "网络绘图", item$id, c(figure = saved$id), params,
+          sprintf("对 %s 使用 %s 布局绘制网络，包含 %d 个节点和 %d 条边。",
+                  item$name, params$layout, igraph::vcount(item$data), igraph::ecount(item$data)),
+          plots = stats::setNames(list(plot), paste0(item$name, " 网络图")),
+          extras = list(width = input$plot_width, height = input$plot_height, dpi = as.integer(input$dpi)))
+      }
+      rendered(list(plot = plot, name = name, item = item, params = params))
+      status(paste(if (save) "已保存" else "预览", name, "·", igraph::vcount(item$data), "个节点"))
     }
-
-    plot_obj <- shiny::reactiveVal(NULL)
-    plot_name <- shiny::reactiveVal("visual_lab_plot")
-    last_params <- shiny::reactiveVal(visual_lab_params("nicely", "adjacent", FALSE, "two_column", 18, 0.4, 1, 1, 10, FALSE, FALSE, 1115))
-    status <- shiny::reactiveVal("No plot drawn yet.")
-
-    shiny::observe({
-      shiny::updateSelectInput(session, "graph_id", choices = registry_choices(registry, type = "graph"))
-    })
-
-    shiny::observeEvent(input$draw, {
-      shiny::req(input$graph_id)
-      graph_item <- registry_get(registry, input$graph_id)
-      shiny::req(graph_item)
-
-      params <- visual_lab_params(
-        layout = input$layout,
-        layout_module = input$layout_module,
-        show_labels = input$show_labels,
-        label_layout = input$label_layout,
-        label_wrap_width = input$label_wrap_width,
-        label_outer_pad = input$label_outer_pad,
-        bandwidth_scale = input$bandwidth_scale,
-        point_size_min = input$point_size_min,
-        point_size_max = input$point_size_max,
-        add_group_outer = input$add_group_outer,
-        drop_others = input$drop_others,
-        seed = input$seed,
-        node_add = input$node_add,
-        ring_n = input$ring_n,
-        r = input$layout_r,
-        center = input$center,
-        shrink = input$shrink,
-        inner_shrink = input$inner_shrink,
-        k_nn = input$k_nn,
-        push_others_delta = input$push_others_delta,
-        jitter = input$jitter,
-        jitter_sd = input$jitter_sd,
-        plot_line = input$plot_line,
-        curve = input$curve,
-        curvature = input$curvature,
-        linealpha = input$linealpha,
-        linecolor = input$linecolor,
-        pointlabel = input$pointlabel,
-        pointlabelsize = input$pointlabelsize
-      )
-
-      status(task_feedback_message("plot draw", "running"))
-      result <- with_task_feedback(
-        session,
-        "plot draw",
-        session$ns("draw"),
-        safe_plot_ggnetview(graph_item$data, params = params)
-      )
-      if (!result$ok) {
-        detail <- if (!is.null(result$trace)) paste(result$message, result$trace, sep = "\n") else result$message
-        status(detail)
-        shiny::showNotification(result$message, type = "error")
-        return()
+    observeEvent(registry$visual_request, {
+      request <- registry$visual_request
+      item <- registry_get(registry, request$id)
+      req(item)
+      updateSelectInput(session, "graph_id", selected = request$id)
+      updateSelectInput(session, "layout", selected = request$layout)
+      updateSelectInput(session, "layout_module", selected = "order")
+      # Use the current style settings when bringing a layout across from the workspace.
+      settings <- reactiveValuesToList(input)
+      settings$layout <- request$layout
+      settings$layout_module <- "order"
+      if (identical(item$params$builder, "pie")) {
+        settings$layout <- "fr"
+        settings$group_by <- "pie"
+        updateSelectInput(session, "layout", selected = "fr")
       }
-
-      plot_output_name <- unique_output_name(paste0(graph_item$name, "_plot"))
-      plot_obj(result$value)
-      plot_name(plot_output_name)
-      last_params(params)
-      registry_add(
-        registry,
-        name = plot_output_name,
-        type = "plot",
-        data = result$value,
-        source = graph_item$id,
-        params = params
-      )
-      status(paste("Registered plot:", plot_output_name))
-    })
-
-    output$plot <- shiny::renderPlot(
-      {
-        shiny::validate(
-          shiny::need(isTruthy(input$graph_id), "Select a graph object first.")
-        )
-        shiny::req(plot_obj())
-        plot_obj()
-      },
-      width = function() {
-        width <- visual_lab_plot_dimension(input$plot_width, default = 9)
-        as.integer(width * 120)
-      },
-      height = function() {
-        height <- visual_lab_plot_dimension(input$plot_height, default = 6)
-        as.integer(height * 120)
-      },
-      res = 96
-    )
-
-    output$status <- shiny::renderText(status())
-
-    output$params <- shiny::renderText({
-      visual_lab_params_json(last_params())
-    })
-
-    output$download_png <- shiny::downloadHandler(
-      filename = function() paste0(plot_name(), ".png"),
-      content = function(file) {
-        shiny::req(plot_obj())
-        write_plot_png(
-          plot_obj(),
-          file,
-          width = visual_lab_plot_dimension(input$plot_width, default = 9),
-          height = visual_lab_plot_dimension(input$plot_height, default = 6)
-        )
+      if (identical(item$params$builder, "enrich_go")) {
+        settings$layout <- "dendrogram"
+        updateSelectInput(session, "layout", selected = "dendrogram")
       }
-    )
-
-    output$download_pdf <- shiny::downloadHandler(
-      filename = function() paste0(plot_name(), ".pdf"),
-      content = function(file) {
-        shiny::req(plot_obj())
-        write_plot_pdf(
-          plot_obj(),
-          file,
-          width = visual_lab_plot_dimension(input$plot_width, default = 9),
-          height = visual_lab_plot_dimension(input$plot_height, default = 6)
-        )
+      if (!identical(input$graph_id, request$id)) {
+        settings$node_size <- "Degree"
+        settings$node_fill <- "Modularity"
+        settings$group_by <- if (identical(item$params$builder, "pie")) "pie" else "Modularity"
+        settings$edge_color <- settings$edge_width <- ""
       }
-    )
+      tryCatch(draw(item, visual_lab_params(settings, item$data), save = FALSE),
+               error = function(e) status(conditionMessage(e)))
+    })
+    observeEvent(input$draw, {
+      tryCatch(draw(graph_item(), visual_lab_params(input, graph_item()$data)),
+               error = function(e) {status(conditionMessage(e)); notify(status(), "error")})
+    })
+    # Open the demo ready to edit even when entering via the main navigation.
+    observeEvent(input$graph_id, {
+      if (identical(input$graph_id, registry$demo_id) && is.null(rendered()) &&
+          is.null(registry$visual_request)) {
+        settings <- reactiveValuesToList(input)
+        settings$node_size <- "Degree"
+        draw(graph_item(), visual_lab_params(settings, graph_item()$data), save = FALSE)
+      }
+    }, once = TRUE)
+    output$plot <- renderPlot({
+      req(rendered())
+      rendered()$plot
+    }, res = 96)
+    output$status <- renderText(status())
+    output$params <- renderText(jsonlite::toJSON(export_json_params(req(rendered())$params), auto_unbox = TRUE, pretty = TRUE))
+    code <- reactive(visual_lab_code(req(rendered())$params,
+        visual_lab_plot_dimension(input$plot_width, 9), visual_lab_plot_dimension(input$plot_height, 7), as.integer(input$dpi)))
+    output$code <- renderText(code())
+    output$download_code <- downloadHandler(filename = function() paste0(req(rendered())$name, ".R"),
+      content = function(file) writeLines(code(), file, useBytes = TRUE))
+    output$download_graph <- downloadHandler(filename = function() paste0(req(rendered())$item$name, ".rds"),
+      content = function(file) saveRDS(rendered()$item$data, file))
+    for (format in c("png", "pdf", "svg")) local({
+      ext <- format
+      output[[paste0("download_", ext)]] <- downloadHandler(
+        filename = function() paste0(req(rendered())$name, ".", ext),
+        content = function(file) {
+          width <- visual_lab_plot_dimension(input$plot_width, 9)
+          height <- visual_lab_plot_dimension(input$plot_height, 7)
+          dpi <- as.integer(input$dpi)
+          if (ext == "png" && width * height * dpi^2 > 1e8)
+            stop("PNG 超过一亿像素，请减小尺寸或分辨率。")
+          if (ext == "png" && capabilities("cairo")) {
+            ggplot2::ggsave(file, req(rendered())$plot, device = grDevices::png, type = "cairo",
+                            width = width, height = height, dpi = dpi, bg = "white")
+          } else {
+            ggplot2::ggsave(file, req(rendered())$plot, device = ext, width = width, height = height,
+                            dpi = dpi, bg = "white")
+          }
+        })
+    })
   })
 }

@@ -7,10 +7,10 @@ test_that("app_module_palette returns 8 named hex colors", {
   expect_true(all(c("red", "teal", "purple") %in% names(pal)))
 })
 
-test_that("app_bs_theme returns a bs_theme using the brand magenta", {
+test_that("Bootstrap uses the ggNetView hex sticker lettering, outline and background", {
   source(test_path("../../R/app_theme.R"))
   theme <- app_bs_theme()
   expect_s3_class(theme, "bs_theme")
-  vars <- bslib::bs_get_variables(theme, "primary")
-  expect_equal(tolower(unname(vars[["primary"]])), "#ae017e")
+  vars <- bslib::bs_get_variables(theme, c("primary", "link-hover-color", "primary-bg-subtle"))
+  expect_equal(tolower(unname(vars)), c("#ae017e", "#7a0177", "#fff0f3"))
 })

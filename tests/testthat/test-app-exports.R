@@ -154,7 +154,8 @@ test_that("write_plot_pdf writes extensionless download path", {
 })
 
 test_that("global helper bridge includes export helpers", {
-  global_r <- readLines(test_path("../../inst/app/global.R"), warn = FALSE)
+  app_env <- new.env(parent = globalenv())
+  withr::with_dir(test_path("../../inst/app"), sys.source("global.R", envir = app_env))
   expected <- c(
     "write_registry_table",
     "write_registry_object",
@@ -168,5 +169,5 @@ test_that("global helper bridge includes export helpers", {
     "write_plot_pdf"
   )
 
-  expect_true(all(vapply(expected, function(name) any(grepl(name, global_r, fixed = TRUE)), logical(1))))
+  for (name in expected) expect_true(exists(name, envir = app_env, inherits = FALSE, mode = "function"))
 })

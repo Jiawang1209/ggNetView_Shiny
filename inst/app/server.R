@@ -1,22 +1,27 @@
 server <- function(input, output, session) {
   registry <- registry_new()
+  demo <- registry_add(registry, "微生物共现网络", "graph", workbench_demo$graph,
+      source = "ggNetView::otu_tab", params = c(workbench_demo$params,
+        list(features = "top 650 by total abundance", component = "largest", annotation = "tax_tab")))
+  registry$demo_id <- demo$id
+  session$userData$demo_created <- demo$created_at
+  output$item_count <- renderText(registry_count(registry))
+  mod_landing_server("landing", registry)
 
-  landing_start <- mod_landing_server("landing", registry)
-  shiny::observeEvent(landing_start(), {
-    register_gallery_examples(registry)
-    notify("Example data loaded — opening Graph Builder.", type = "message")
-    bslib::nav_select("main_nav", "Graph Builder")
-  }, ignoreInit = TRUE)
-
-  mod_data_hub_server("data_hub", registry)
-  mod_graph_builder_server("graph_builder", registry)
-  mod_rmt_builder_server("rmt_builder", registry)
-  mod_graph_explorer_server("graph_explorer", registry)
-  mod_visual_lab_server("visual_lab", registry)
-  mod_topology_results_server("topology_results", registry)
-  mod_zipi_results_server("zipi_results", registry)
-  mod_perturbation_server("perturbation", registry)
-  mod_network_compare_server("network_compare", registry)
-  mod_environment_links_server("environment_links", registry)
-  mod_export_center_server("export_center", registry)
+  mounted <- initialized <- character()
+  observeEvent(input$main_nav, {
+    id <- workbench_pages$id[match(input$main_nav, workbench_pages$key)]
+    req(!is.na(id), !id %in% c("landing", mounted))
+    mounted <<- c(mounted, id)
+    ui_fn <- get(paste0("mod_", id, "_ui"), mode = "function")
+    output[[paste0("page_", id)]] <- renderUI(ui_fn(id))
+  }, ignoreNULL = TRUE)
+  # Selectize discards updateSelectInput messages sent before bindAll completes.
+  observeEvent(input$mounted_page, {
+    id <- input$mounted_page
+    req(length(id) == 1L, id %in% mounted, !id %in% c("manual", initialized))
+    initialized <<- c(initialized, id)
+    server_fn <- get(paste0("mod_", id, "_server"), mode = "function")
+    server_fn(id, registry)
+  }, ignoreNULL = TRUE)
 }

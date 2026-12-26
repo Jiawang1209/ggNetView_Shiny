@@ -5,7 +5,7 @@ if (!exists("%||%", mode = "function")) {
 }
 
 write_registry_table <- function(data, path) {
-  if (is.matrix(data)) {
+  if (is.matrix(data) || (is.data.frame(data) && .row_names_info(data, 1L) > 0L && !identical(rownames(data), as.character(seq_len(nrow(data)))))) {
     ids <- rownames(data)
     if (is.null(ids)) {
       ids <- seq_len(nrow(data))
@@ -21,8 +21,12 @@ write_registry_object <- function(data, path) {
   invisible(path)
 }
 
+export_json_params <- function(params) {
+  lapply(params, function(x) if (is.atomic(x) && length(names(x))) as.list(x) else x)
+}
+
 write_registry_params <- function(params, path) {
-  jsonlite::write_json(params, path, pretty = TRUE, auto_unbox = TRUE, null = "null")
+  jsonlite::write_json(export_json_params(params), path, pretty = TRUE, auto_unbox = TRUE, null = "null", digits = NA)
   invisible(path)
 }
 
@@ -33,6 +37,9 @@ workflow_snapshot_types <- function() {
     "matrix",
     "adjacency",
     "edge_table",
+    "node_table",
+    "stringdb",
+    "enrich_go",
     "module_table",
     "annotation",
     "wgcna_tom",
@@ -86,6 +93,7 @@ workflow_item_data_snapshot <- function(item) {
     return(NULL)
   }
 
+  if (isTRUE(utils::object.size(data) > workflow_snapshot_max_bytes()) && !inherits(data, "ggplot")) return(NULL)
   serialized <- serialize(data, NULL, version = 3)
   if (length(serialized) > workflow_snapshot_max_bytes()) {
     return(NULL)
@@ -132,12 +140,13 @@ workflow_manifest <- function(registry) {
     )
   }
   item_records$summary <- I(lapply(items, function(item) item$summary %||% list()))
-  item_records$params <- I(lapply(items, function(item) item$params %||% list()))
+  item_records$params <- I(lapply(items, function(item) export_json_params(item$params %||% list())))
   item_records$warnings <- I(lapply(items, function(item) item$warnings %||% character()))
   item_records$data_snapshot <- I(lapply(items, workflow_item_data_snapshot))
 
   list(
     app = "ggNetView Shiny",
+    backend = as.character(getNamespaceVersion("ggNetView")),
     generated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%OS%z"),
     item_count = nrow(item_records),
     items = item_records
@@ -147,7 +156,7 @@ workflow_manifest <- function(registry) {
 write_workflow_manifest <- function(registry, path) {
   jsonlite::write_json(
     workflow_manifest(registry),
-    path,
+    path, digits = NA,
     pretty = TRUE,
     auto_unbox = TRUE,
     null = "null"
@@ -380,10 +389,18 @@ workflow_restore_manifest_inputs <- function(registry, manifest, conflict = c("r
     ))
   }
 
+  # Reserve imported IDs so that a single conflict cannot cascade through
+  # every later row. Dependent objects follow the remapping on replay.
+  if (identical(conflict, "rename")) {
+    ids <- vapply(items, function(item) item$id %||% "", "")
+    numbers <- suppressWarnings(as.integer(sub("^obj_", "", ids[grepl("^obj_[0-9]+$", ids)])))
+    registry$counter <- max(c(shiny::isolate(registry$counter), numbers), na.rm = TRUE)
+  }
   restored <- 0L
   skipped <- 0L
   conflicts <- 0L
   restored_ids <- character()
+  id_map <- character()
   skipped_ids <- character()
   for (item in items) {
     snapshot <- item$data_snapshot
@@ -402,9 +419,6 @@ workflow_restore_manifest_inputs <- function(registry, manifest, conflict = c("r
         skipped_ids <- c(skipped_ids, restore_id)
         next
       }
-      if (identical(conflict, "replace")) {
-        registry_delete(registry, restore_id)
-      }
       if (identical(conflict, "rename")) {
         restore_id <- ""
       }
@@ -421,6 +435,7 @@ workflow_restore_manifest_inputs <- function(registry, manifest, conflict = c("r
       ))
     }
 
+    if (identical(conflict, "replace") && !is.null(existing)) registry_delete(registry, restore_id)
     params <- item$params %||% list()
     params$restored_from_manifest_id <- item$id %||% ""
     warnings <- c(
@@ -439,6 +454,7 @@ workflow_restore_manifest_inputs <- function(registry, manifest, conflict = c("r
     )
     restored <- restored + 1L
     restored_ids <- c(restored_ids, restored_item$id)
+    id_map[item$id] <- restored_item$id
   }
 
   app_success(
@@ -447,6 +463,7 @@ workflow_restore_manifest_inputs <- function(registry, manifest, conflict = c("r
       skipped = skipped,
       conflicts = conflicts,
       restored_ids = restored_ids,
+      id_map = id_map,
       skipped_ids = skipped_ids,
       conflict = conflict
     ),
@@ -474,6 +491,12 @@ workflow_replay_graph_builder_params <- function(item) {
   params$builder <- NULL
   params$source_ids <- NULL
   params$module_id <- NULL
+  params$node_id <- NULL
+  params$annotation_id <- NULL
+  params$restored_from_manifest_id <- NULL
+  for (key in c("weights", "transfrom.method")) {
+    if (is.list(params[[key]])) params[[key]] <- unlist(params[[key]], use.names = FALSE)
+  }
   params$recipe <- NULL
   params
 }
@@ -486,6 +509,11 @@ workflow_replay_graph_builder_inputs <- function(builder, source_items, module_i
     matrix = list(matrix = source_data[[1]]),
     matrix_rmt = list(matrix = source_data[[1]]),
     edge_table = list(edge_table = source_data[[1]]),
+    pie = , node_edge = list(edge_table = source_data[[1]],
+                             node_table = if (length(source_data) >= 2L) source_data[[2]]),
+    enrich_go = list(enrich_go = source_data[[1]]),
+    stringdb = list(stringdb = source_data[[1]]),
+    igraph = list(graph = source_data[[1]]),
     adjacency = list(adjacency = source_data[[1]]),
     double_matrix = list(matrix_a = source_data[[1]], matrix_b = source_data[[2]]),
     multi_matrix = {
@@ -494,13 +522,8 @@ workflow_replay_graph_builder_inputs <- function(builder, source_items, module_i
     },
     wgcna_tom = list(tom = source_data[[1]]),
     consensus = {
-      values <- lapply(source_data, function(value) {
-        if (inherits(value, "igraph")) {
-          return(as.matrix(igraph::as_adjacency_matrix(value, attr = "weight", sparse = FALSE)))
-        }
-        value
-      })
-      names(values) <- source_names
+      values <- lapply(source_data, builder_consensus_matrix)
+      names(values) <- make.unique(source_names)
       list(graphs_or_adjacency = values)
     },
     list()
@@ -544,6 +567,12 @@ workflow_replay_graph_builder <- function(registry, item) {
   }
 
   inputs <- workflow_replay_graph_builder_inputs(builder, source_items, module_item)
+  annotation_id <- manifest_param_value(item, "annotation_id")
+  if (nzchar(annotation_id)) {
+    annotation <- workflow_replay_registry_get(registry, annotation_id)
+    if (is.null(annotation)) return(app_failure(paste("缺少节点注释", annotation_id)))
+    inputs$annotation <- annotation$data
+  }
   params <- workflow_replay_graph_builder_params(item)
   result <- safe_graph_builder(builder, inputs = inputs, params = params)
   if (!isTRUE(result$ok)) {
@@ -574,15 +603,32 @@ workflow_replay_graph_builder <- function(registry, item) {
   app_success(replayed, message = paste("Replayed graph builder output:", replayed$name))
 }
 
-workflow_replay_graph_builders <- function(registry, manifest_or_items) {
+workflow_replay_graph_builders <- function(registry, manifest_or_items, id_map = character()) {
   items <- workflow_replay_builder_items(manifest_or_items)
-  lapply(items, function(item) workflow_replay_graph_builder(registry, item))
+  # Resolve renamed inputs and upstream builder results before each dependent step.
+  remap <- function(ids) {
+    hit <- ids %in% names(id_map)
+    ids[hit] <- unname(id_map[ids[hit]])
+    ids
+  }
+  lapply(items, function(item) {
+    item$params$source_ids <- remap(workflow_replay_source_ids(item))
+    for (key in c("module_id", "annotation_id", "node_id")) {
+      id <- manifest_param_value(item, key)
+      if (nzchar(id)) item$params[[key]] <- remap(id)
+    }
+    result <- tryCatch(workflow_replay_graph_builder(registry, item),
+                       error = function(e) app_failure(conditionMessage(e)))
+    if (isTRUE(result$ok) && length(item$id)) id_map[item$id] <<- result$value$id
+    result
+  })
 }
 
 export_formats_for_type <- function(type) {
   switch(type,
     graph = c("rds", "nodes_csv", "edges_csv", "adjacency_csv", "params_json"),
     plot = c("rds", "png", "pdf", "params_json"),
+    sample_metadata = , node_table = , stringdb = , enrich_go = , env_matrix = ,
     result = c("csv", "rds", "params_json"),
     matrix = c("csv", "rds", "params_json"),
     adjacency = c("csv", "rds", "params_json"),
@@ -607,7 +653,9 @@ write_graph_edges_csv <- function(graph, path) {
 }
 
 write_graph_adjacency_csv <- function(graph, path) {
-  adjacency <- as.matrix(igraph::as_adjacency_matrix(graph, attr = "weight", sparse = FALSE))
+  attrs <- igraph::edge_attr_names(graph)
+  edge_value <- if ("correlation" %in% attrs) "correlation" else if ("weight" %in% attrs) "weight"
+  adjacency <- as.matrix(igraph::as_adjacency_matrix(graph, attr = edge_value, sparse = FALSE))
   utils::write.csv(adjacency, path)
   invisible(path)
 }

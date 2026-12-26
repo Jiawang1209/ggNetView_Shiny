@@ -4,8 +4,9 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# Find Rscript (PATH first, then common install locations).
-RSCRIPT="$(command -v Rscript)"
+# Prefer framework R on macOS.
+RSCRIPT="/usr/local/bin/Rscript"
+[ -x "$RSCRIPT" ] || RSCRIPT="$(command -v Rscript)"
 if [ -z "$RSCRIPT" ]; then
   for p in /usr/local/bin/Rscript /opt/homebrew/bin/Rscript \
            /Library/Frameworks/R.framework/Resources/bin/Rscript; do
@@ -19,4 +20,4 @@ if [ -z "$RSCRIPT" ]; then
 fi
 
 echo "Launching ggNetView Shiny with: $RSCRIPT"
-exec "$RSCRIPT" -e 'shiny::runApp("inst/app", launch.browser = TRUE)'
+exec "$RSCRIPT" --vanilla -e 'shiny::runApp("inst/app", launch.browser = TRUE)'

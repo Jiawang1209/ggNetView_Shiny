@@ -1,9 +1,9 @@
 source(test_path("../../R/app_task_feedback.R"))
 
 test_that("task feedback messages are consistent", {
-  expect_equal(task_feedback_message("Build graph", "running"), "Running Build graph...")
-  expect_equal(task_feedback_message("Build graph", "success"), "Finished Build graph.")
-  expect_equal(task_feedback_message("Build graph", "failure"), "Failed Build graph.")
+  expect_equal(task_feedback_message("网络构建", "running"), "网络构建进行中…")
+  expect_equal(task_feedback_message("网络构建", "success"), "网络构建已完成")
+  expect_equal(task_feedback_message("网络构建", "failure"), "网络构建失败")
 })
 
 test_that("task busy payloads target a single button", {

@@ -43,7 +43,7 @@ test_that("gallery directed starter renders the dendrogram layout", {
   register_gallery_examples(registry, root = testthat::test_path("../.."))
   graph_item <- gallery_registry_item_by_name(registry, "gallery_directed_tree_graph")
 
-  params <- visual_lab_params("dendrogram", "order", FALSE, "two_column", 18, 0.4, 1, 1, 10, FALSE, FALSE, 1115)
+  params <- visual_lab_params(list(layout = "dendrogram", layout_module = "order", palette = "default"), graph_item$data)
   result <- safe_plot_ggnetview(graph_item$data, params = params)
 
   expect_true(isTRUE(result$ok), info = result$trace %||% result$message)

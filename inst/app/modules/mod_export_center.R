@@ -1,30 +1,143 @@
+analysis_export_panel <- function(ns) {
+  shiny::tags$section(class = "wb-card report-export",
+    shiny::div(class = "report-head",
+      shiny::tags$h2(wb_icon("file"), "分析报告与复现"),
+      shiny::textOutput(ns("report_count"), inline = TRUE)),
+    shiny::uiOutput(ns("report_actions")),
+    shiny::conditionalPanel("output.has_runs", ns = ns,
+      shiny::tags$details(class = "report-details",
+        shiny::tags$summary("查看收录步骤与报告设置"),
+        shiny::div(class = "report-fields",
+          shiny::textInput(ns("report_title"), "Word 报告标题", "网络分析报告", width = "100%"),
+          shiny::selectInput(ns("report_layout"), "报告编排",
+            choices = c("专题精排" = "thematic", "按运行顺序" = "chronological"),
+            selected = "thematic", width = "100%"),
+          shiny::selectInput(ns("table_rows"), "每张表最多展示", choices = stats::setNames(
+            c(5, 10, 25, 50, 100), paste0(c(5, 10, 25, 50, 100), " 行")), selected = 10, width = "100%")),
+        shiny::uiOutput(ns("report_steps")))),
+    shiny::div(class = "report-network",
+      shiny::selectInput(ns("report_graph"), "保存网络对象 graph_obj", choices = character(), width = "100%"),
+      shiny::downloadButton(ns("download_graph_obj"), "graph_obj.rds"),
+      shiny::tags$code('graph_obj <- readRDS("graph_obj.rds")'))
+  )
+}
+
+analysis_export_server <- function(input, output, session, registry) {
+  ns <- session$ns
+  shiny::observe({
+    items <- rev(Filter(function(x) x$type == "graph", registry$items))
+    choices <- vapply(items, `[[`, "", "id")
+    names(choices) <- vapply(items, function(x) sprintf("%s · %d 节点 / %d 边", x$name,
+      x$summary$nodes, x$summary$edges), "")
+    selected <- common_graph_selection(registry, choices, shiny::isolate(input$report_graph))
+    shiny::updateSelectInput(session, "report_graph", choices = choices, selected = selected)
+  })
+  output$has_runs <- function() length(registry$runs) > 0L
+  shiny::outputOptions(output, "has_runs", suspendWhenHidden = FALSE)
+  output$report_count <- shiny::renderText({
+    runs <- registry$runs
+    if (!length(runs)) return("等待首次分析")
+    count <- function(field) sum(vapply(runs, function(x) length(x[[field]]), integer(1)))
+    sprintf("本次会话　%d 步 · %d 张图 · %d 张表", length(runs), count("plots"), count("tables"))
+  })
+  output$report_actions <- shiny::renderUI({
+    if (!length(registry$runs)) return(shiny::p(
+      "完成构网、保存绘图或运行分析后，可一键导出 Word 报告、R 代码和完整结果。现在可以直接下载下方网络。"))
+    # Avoid loading Word and its dependencies when the app starts.
+    required <- c("officer", "flextable", "ragg", "zip")
+    missing <- required[!vapply(required, function(x) nzchar(system.file(package = x)), logical(1))]
+    word <- !length(setdiff(missing, "zip"))
+    shiny::tagList(
+      shiny::p("默认按专题编排，汇总主要发现并对照同一网络的多项结果。可在报告设置中切换为按运行顺序。Word 正文与表格均可编辑。"),
+      shiny::div(class = "ggnv-export-buttons",
+        if (word) shiny::downloadButton(ns("download_report"), "一键生成 Word 报告", class = "btn-primary"),
+        if (!length(missing)) shiny::downloadButton(ns("download_bundle"), "全部打包 ZIP"),
+        if (!"zip" %in% missing) shiny::downloadButton(ns("download_code"), "R 代码与输入 ZIP"),
+        shiny::downloadButton(ns("download_results"), "完整结果 RDS")),
+      if (length(missing)) shiny::p("部分导出功能需要安装 R 包 ", paste(missing, collapse = "、")),
+      shiny::tags$small("ZIP 和完整结果 RDS 包含分析输入、数据名称和所选网络。分享前请检查数据。"))
+  })
+  output$report_steps <- shiny::renderUI({
+    # Build only the outline here. Inspect graphs and prepare figures on download.
+    runs <- registry$runs
+    thematic <- !identical(input$report_layout, "chronological")
+    shiny::tagList(
+      if (thematic) {
+        topics <- report_chapters(analysis_snapshot(registry)$runs)
+        sections <- report_series(topics)
+        shiny::tags$ol(lapply(names(sections), function(label) {
+          titles <- vapply(topics[sections[[label]]], `[[`, "", "title")
+          shiny::tags$li(shiny::strong(label), shiny::span(paste(titles, collapse = "、")))
+        }))
+      } else shiny::tags$ol(lapply(runs, function(run) {
+        shiny::tags$li(shiny::strong(report_step_title(run)), shiny::span(run$method))
+      })),
+      shiny::tags$small(if (thematic) "精排版选取关键指标和代表性结果，保留原步骤编号。"
+        else "按原步骤列出参数和解读，逐表展示前 6 列。",
+        "仅收录本次会话中成功运行的步骤。完整结果请下载 RDS。"))
+  })
+  download <- function(name, mime, label, write) {
+    shiny::downloadHandler(filename = function() name, contentType = mime, content = function(path) {
+      tryCatch(shiny::withProgress(message = label, value = 0.25, {
+        id <- input$report_graph
+        if (!length(id) || !nzchar(id)) id <- registry$active_graph
+        if (identical(name, "graph_obj.rds")) {
+          graph <- registry_get(registry, id)
+          shiny::req(identical(graph$type, "graph"))
+          saveRDS(graph$data, path)
+        } else {
+          snapshot <- analysis_snapshot(registry, id)
+          shiny::req(length(snapshot$runs))
+          write(snapshot, path)
+        }
+        shiny::setProgress(1)
+      }), error = function(e) {
+        notify(paste("导出失败。", conditionMessage(e)), type = "error")
+        stop(e)
+      })
+    })
+  }
+  output$download_graph_obj <- download("graph_obj.rds", "application/octet-stream", "正在保存网络", NULL)
+  output$download_report <- download("analysis_report.docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "正在生成 Word 报告",
+    function(x, path) write_analysis_word(x, path, input$report_title, input$table_rows, input$report_layout))
+  output$download_bundle <- download("ggNetView_analysis.zip", "application/zip", "正在打包报告、代码与结果",
+    function(x, path) write_analysis_bundle(x, path, TRUE, input$report_title, input$table_rows, input$report_layout))
+  output$download_code <- download("ggNetView_code.zip", "application/zip", "正在打包 R 代码与输入",
+    function(x, path) write_analysis_bundle(x, path))
+  output$download_results <- download("analysis_results.rds", "application/octet-stream", "正在保存完整结果",
+    function(x, path) saveRDS(analysis_results(x), path))
+}
+
 mod_export_center_ui <- function(id) {
   ns <- shiny::NS(id)
-  bslib::card(
-    bslib::card_header("Export Center"),
-    shiny::selectInput(ns("object_id"), "Object", choices = character()),
-    shiny::tableOutput(ns("object_summary")),
-    object_download_controls(ns),
-    shiny::uiOutput(ns("type_downloads")),
-    workflow_download_controls(ns),
-    bslib::card_header("Replay Plan"),
-    shiny::fileInput(ns("workflow_manifest"), "Workflow JSON", accept = c(".json", "application/json")),
-    shiny::selectInput(
-      ns("restore_conflict"),
-      "Restore conflicts",
-      choices = c(
-        "Restore with new IDs" = "rename",
-        "Skip existing IDs" = "skip",
-        "Replace existing IDs" = "replace"
-      ),
-      selected = "rename"
+  shiny::tagList(analysis_export_panel(ns),
+  bslib::layout_sidebar(fill = FALSE, fillable = FALSE,
+    sidebar = bslib::sidebar(width = 320, open = "always", title = "选择导出对象",
+      shiny::selectInput(ns("object_id"), "工作区对象", choices = character()),
+      shiny::uiOutput(ns("object_downloads")), shiny::uiOutput(ns("type_downloads")),
+      shiny::tags$hr(), workflow_download_controls(ns),
+      shiny::helpText("工作流 JSON 包含参数和可恢复的小型对象快照。请另存原始数据和重要结果，单项快照上限为 2 MiB。")
     ),
-    shiny::checkboxGroupInput(ns("replay_steps"), "Replay steps", choices = character()),
-    shiny::actionButton(ns("run_replay_recipes"), "Run Replay Plan"),
-    shiny::verbatimTextOutput(ns("replay_status")),
-    shiny::tableOutput(ns("restore_plan")),
-    shiny::tableOutput(ns("replay_plan"))
-  )
+    bslib::navset_card_tab(
+      bslib::nav_panel("对象详情",
+        shiny::tableOutput(ns("object_summary")),
+        shiny::uiOutput(ns("preview_ui")),
+        bslib::accordion(open = FALSE, bslib::accordion_panel("参数 JSON", shiny::verbatimTextOutput(ns("params"))))
+      ),
+      bslib::nav_panel("恢复与重跑",
+        shiny::helpText("仅导入自己保存或来自可信来源的工作流。快照含序列化的 R 对象，点击恢复后读取。"),
+        shiny::fileInput(ns("workflow_manifest"), "工作流 JSON", accept = c(".json","application/json"),
+                         buttonLabel = "选择文件", placeholder = "未选择文件"),
+        shiny::selectInput(ns("restore_conflict"), "遇到相同编号时",
+          choices = c("分配新编号" = "rename", "跳过已存在对象" = "skip", "替换已有对象" = "replace")),
+        shiny::checkboxGroupInput(ns("replay_steps"), "需要重新运行的步骤", choices = character()),
+        shiny::actionButton(ns("run_replay_recipes"), "恢复快照并运行所选步骤", class = "btn-primary"),
+        shiny::verbatimTextOutput(ns("replay_status")),
+        shiny::tableOutput(ns("restore_plan")), shiny::tableOutput(ns("replay_plan"))
+      )
+    )
+  ))
 }
 
 safe_download_base <- function(item) {
@@ -32,7 +145,7 @@ safe_download_base <- function(item) {
   if (is.null(name) || !nzchar(trimws(name))) {
     name <- item$id
   }
-  name <- gsub("[^A-Za-z0-9._-]+", "_", name)
+  name <- gsub("[^[:alnum:]._-]+", "_", name)
   name <- gsub("_+", "_", name)
   name <- gsub("^_+|_+$", "", name)
   if (!nzchar(name)) {
@@ -60,20 +173,20 @@ export_control_section <- function(title, ...) {
   )
 }
 
-object_download_controls <- function(ns = identity) {
+object_download_controls <- function(ns = identity, tabular = TRUE) {
   export_control_section(
-    "Selected Object Downloads",
-    shiny::downloadButton(ns("download_rds"), "Download Object RDS"),
-    shiny::downloadButton(ns("download_csv"), "Download Object CSV"),
-    shiny::downloadButton(ns("download_params"), "Download Parameters JSON")
+    "当前对象",
+    shiny::downloadButton(ns("download_rds"), "对象 RDS"),
+    if (tabular) shiny::downloadButton(ns("download_csv"), "表格 CSV"),
+    shiny::downloadButton(ns("download_params"), "参数 JSON")
   )
 }
 
 workflow_download_controls <- function(ns = identity) {
   export_control_section(
-    "Session & Workflow Downloads",
-    shiny::downloadButton(ns("download_manifest"), "Download Session Manifest CSV"),
-    shiny::downloadButton(ns("download_workflow_manifest"), "Download Workflow Manifest JSON")
+    "会话与工作流",
+    shiny::downloadButton(ns("download_manifest"), "对象清单 CSV"),
+    shiny::downloadButton(ns("download_workflow_manifest"), "工作流 JSON")
   )
 }
 
@@ -117,8 +230,8 @@ plot_download_controls <- function(item, ns = identity) {
   }
 
   shiny::tagList(
-    shiny::downloadButton(ns("download_png"), "Download Plot PNG"),
-    shiny::downloadButton(ns("download_pdf"), "Download Plot PDF")
+    shiny::downloadButton(ns("download_png"), "PNG"),
+    shiny::downloadButton(ns("download_pdf"), "PDF")
   )
 }
 
@@ -130,13 +243,13 @@ type_download_controls <- function(item, ns = identity) {
   formats <- export_formats_for_type(item$type)
   controls <- list()
   if ("nodes_csv" %in% formats) {
-    controls <- c(controls, list(shiny::downloadButton(ns("download_nodes_csv"), "Download Nodes CSV")))
+    controls <- c(controls, list(shiny::downloadButton(ns("download_nodes_csv"), "节点 CSV")))
   }
   if ("edges_csv" %in% formats) {
-    controls <- c(controls, list(shiny::downloadButton(ns("download_edges_csv"), "Download Edges CSV")))
+    controls <- c(controls, list(shiny::downloadButton(ns("download_edges_csv"), "连边 CSV")))
   }
   if ("adjacency_csv" %in% formats) {
-    controls <- c(controls, list(shiny::downloadButton(ns("download_adjacency_csv"), "Download Adjacency CSV")))
+    controls <- c(controls, list(shiny::downloadButton(ns("download_adjacency_csv"), "邻接矩阵 CSV")))
   }
   if ("png" %in% formats || "pdf" %in% formats) {
     controls <- c(controls, list(plot_download_controls(item, ns)))
@@ -146,8 +259,8 @@ type_download_controls <- function(item, ns = identity) {
   }
 
   title <- switch(item$type,
-    graph = "Graph Downloads",
-    plot = "Plot Downloads",
+    graph = "网络数据",
+    plot = "图形文件",
     paste(tools::toTitleCase(gsub("_", " ", item$type %||% "Object")), "Downloads")
   )
   do.call(export_control_section, c(list(title = title), controls))
@@ -203,30 +316,74 @@ export_object_summary <- function(item) {
 
 mod_export_center_server <- function(id, registry) {
   shiny::moduleServer(id, function(input, output, session) {
+    analysis_export_server(input, output, session, registry)
+    last_request <- NULL
     shiny::observe({
-      shiny::updateSelectInput(session, "object_id", choices = registry_choices(registry))
+      choices <- rev(registry_choices(registry))
+      request <- registry$export_id
+      selected <- if (length(request) && !identical(last_request, request)) request else unname(choices[1L])
+      last_request <<- request
+      shiny::updateSelectInput(session, "object_id", choices = choices, selected = selected)
     })
 
     selected_item <- shiny::reactive({
       shiny::req(input$object_id)
       item <- registry_get(registry, input$object_id)
-      shiny::validate(shiny::need(!is.null(item), "Selected object is no longer available."))
+      shiny::validate(shiny::need(!is.null(item), "所选对象已不存在，请重新选择。"))
       item
     })
 
+    output$object_downloads <- shiny::renderUI({
+      data <- selected_item()$data
+      object_download_controls(session$ns, is.data.frame(data) || is.matrix(data))
+    })
+    output$params <- shiny::renderText({
+      jsonlite::toJSON(export_json_params(selected_item()$params), auto_unbox = TRUE, pretty = TRUE)
+    })
+    output$preview_ui <- shiny::renderUI({
+      item <- selected_item()
+      if (is_plot_item(item)) return(shiny::plotOutput(session$ns("figure"), height = "52vh"))
+      if (identical(item$type, "graph")) return(shiny::div(class = "d-flex gap-3",
+        shiny::actionButton(session$ns("open_graph"), "在工作台查看此网络", class = "btn-primary")))
+      if (is.matrix(item$data) || is.data.frame(item$data)) return(DT::DTOutput(session$ns("table")))
+      shiny::verbatimTextOutput(session$ns("structure"))
+    })
+    shiny::observeEvent(input$open_graph, {
+      item <- selected_item()
+      shiny::req(item$type == "graph")
+      registry$active_graph <- item$id
+      bslib::nav_select("main_nav", "Introduction", session = session$rootScope())
+    })
+    output$figure <- shiny::renderPlot({
+      item <- selected_item()
+      shiny::req(is_plot_item(item))
+      item$data
+    })
+    output$table <- DT::renderDT({
+      data <- selected_item()$data
+      shiny::req(is.matrix(data) || is.data.frame(data))
+      dt_table(data[, seq_len(min(30L, ncol(data))), drop = FALSE], page_length = 8)
+    })
+    output$structure <- shiny::renderPrint(utils::str(selected_item()$data, max.level = 2, list.len = 12))
     output$type_downloads <- shiny::renderUI({
       item <- selected_item()
       type_download_controls(item, session$ns)
     })
 
     output$object_summary <- shiny::renderTable({
-      export_object_summary(selected_item())
+      summary <- export_object_summary(selected_item())
+      names(summary) <- c("字段", "内容")
+      summary[[1]] <- c("编号", "名称", "类别", "来源", "格式", "摘要", "参数")
+      summary
     }, striped = TRUE, bordered = TRUE, spacing = "s", rownames = FALSE)
 
     replay_manifest <- shiny::reactive({
       file <- input$workflow_manifest
       shiny::req(file)
-      read_workflow_manifest(file$datapath)
+      tryCatch(read_workflow_manifest(file$datapath), error = function(e) {
+        notify(paste("未能解析工作流。", conditionMessage(e)), "error")
+        shiny::req(FALSE)
+      })
     })
 
     replay_plan <- shiny::reactive({
@@ -259,49 +416,54 @@ mod_export_center_server <- function(id, registry) {
       restore_plan()
     }, striped = TRUE, bordered = TRUE, spacing = "s", rownames = FALSE)
 
-    replay_status <- shiny::reactiveVal("Import a workflow JSON to preview replay steps.")
+    replay_status <- shiny::reactiveVal("载入工作流后，可预览快照和可重跑的步骤。")
 
     shiny::observeEvent(input$run_replay_recipes, {
       plan <- replay_plan()
       manifest <- replay_manifest()
       selected_steps <- input$replay_steps
-      if (is.null(selected_steps)) {
-        selected_steps <- plan$step[plan$status %in% c("recipe-output-needs-rerun", "builder-output-needs-rerun")]
-      }
       selected_plan <- workflow_filter_replay_plan(plan, selected_steps)
       selected_manifest <- workflow_filter_manifest_items(manifest, selected_plan)
       recipes <- workflow_replay_recipes(selected_plan, gallery_recipe_manifest()$recipe)
       builder_items <- workflow_replay_builder_items(selected_manifest)
       restore_result <- workflow_restore_manifest_inputs(registry, manifest, conflict = input$restore_conflict %||% "rename")
       if (!isTRUE(restore_result$ok)) {
-        replay_status(paste("Replay failed:", restore_result$message %||% restore_result$trace))
+        replay_status(paste("工作流恢复失败。", restore_result$message %||% restore_result$trace))
         return(invisible(list(restore_result)))
       }
 
       if (!length(recipes) && !length(builder_items)) {
         if (restore_result$value$restored > 0L) {
           replay_status(sprintf(
-            "Restored workflow inputs: %s object(s). No supported gallery recipes or graph-builder replay steps were found.",
+            "已恢复 %s 个对象，本次未重跑其他步骤。",
             restore_result$value$restored
           ))
           return(invisible(list(restore_result)))
         }
-        replay_status("No restorable inputs, supported gallery recipes, or graph-builder replay steps found in the imported manifest.")
+        replay_status("当前没有可恢复的数据或选中的重跑步骤。")
         return(invisible(list(restore_result)))
       }
 
-      recipe_results <- lapply(recipes, function(recipe) run_gallery_recipe(registry, recipe))
-      builder_results <- workflow_replay_graph_builders(registry, builder_items)
+      if (length(recipes)) register_gallery_examples(registry)
+      recipe_results <- lapply(recipes, function(recipe) run_recorded_gallery(registry, recipe))
+      builder_results <- workflow_replay_graph_builders(registry, builder_items, restore_result$value$id_map %||% character())
+      for (result in builder_results) if (isTRUE(result$ok)) {
+        saved <- result$value
+        refs <- c(workflow_replay_source_ids(saved), saved$params$module_id, saved$params$annotation_id)
+        analysis_record(registry, "rebuilt", "工作流重新构网", unique(refs[nzchar(refs)]),
+          c(graph_obj = saved$id), saved$params, sprintf("以恢复的输入按 %s 方法重新构建网络，得到 %d 个节点和 %d 条边。",
+            saved$params$builder, saved$summary$nodes, saved$summary$edges))
+      }
       results <- c(recipe_results, builder_results)
       failed <- vapply(results, function(result) !isTRUE(result$ok), logical(1))
       if (any(failed)) {
         messages <- vapply(results[failed], function(result) result$message %||% "unknown replay failure", character(1))
-        replay_status(paste("Replay failed:", paste(messages, collapse = " | ")))
+        replay_status(paste("工作流恢复失败。", paste(messages, collapse = " | ")))
         return(invisible(results))
       }
 
       replay_status(sprintf(
-        "Replayed workflow plan: %s restored object(s), %s skipped, %s conflict(s), %s gallery recipe(s), %s graph-builder step(s).",
+        "恢复 %s 个对象，跳过 %s 个，遇到 %s 个编号冲突，重跑 %s 个示例和 %s 次构网。",
         restore_result$value$restored,
         restore_result$value$skipped,
         restore_result$value$conflicts,

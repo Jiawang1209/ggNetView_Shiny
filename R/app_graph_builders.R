@@ -4,18 +4,31 @@
 
 graph_builder_modes <- function() {
   c(
-    "Matrix" = "matrix",
-    "Matrix + RMT" = "matrix_rmt",
-    "Edge table" = "edge_table",
-    "Node + edge table" = "node_edge",
-    "Igraph object" = "igraph",
-    "STRINGDB/PPI table" = "stringdb",
-    "Adjacency matrix" = "adjacency",
-    "Double matrix" = "double_matrix",
-    "Multi matrix" = "multi_matrix",
-    "WGCNA/TOM" = "wgcna_tom",
-    "Consensus" = "consensus"
+    "单矩阵关联网络" = "matrix",
+    "RMT 阈值构网" = "matrix_rmt",
+    "双矩阵关联网络" = "double_matrix",
+    "多矩阵联合网络" = "multi_matrix",
+    "边表构网" = "edge_table",
+    "节点表与边表" = "node_edge",
+    "饼图节点网络" = "pie",
+    "GO 富集网络" = "enrich_go",
+    "重建 igraph 网络" = "igraph",
+    "STRING 蛋白互作" = "stringdb",
+    "邻接矩阵" = "adjacency",
+    "WGCNA / TOM" = "wgcna_tom",
+    "共识网络" = "consensus"
   )
+}
+
+builder_consensus_matrix <- function(value) {
+  if (!inherits(value, "igraph")) return(as.matrix(value))
+  if (igraph::is_directed(value)) {
+    stop("共识网络需要无向图，请先选择无向网络或对称邻接矩阵。", call. = FALSE)
+  }
+  attrs <- igraph::edge_attr_names(value)
+  # ggNetView stores non-negative strengths in weight. Preserve signed associations.
+  attr <- if ("correlation" %in% attrs) "correlation" else if ("weight" %in% attrs) "weight"
+  as.matrix(igraph::as_adjacency_matrix(value, attr = attr, sparse = FALSE))
 }
 
 normalize_module_table <- function(module_table) {
@@ -29,12 +42,16 @@ normalize_module_table <- function(module_table) {
   module_col <- match(TRUE, names_lower %in% c("module", "modularity", "group", "class"))
 
   if (is.na(node_col) || is.na(module_col)) {
-    stop("Module table must contain node/name/id and module/modularity/group columns.", call. = FALSE)
+    stop("模块表应包含节点列（node、name 或 ID）和模块列（module、Modularity、group 或 class）。", call. = FALSE)
   }
 
+  if (anyDuplicated(module_table[[node_col]]) || anyNA(module_table[[node_col]]) ||
+      anyNA(module_table[[module_col]]) || any(!nzchar(trimws(module_table[[module_col]])))) {
+    stop("模块表的节点 ID 应唯一，模块标签不可为空。", call. = FALSE)
+  }
   data.frame(
-    name = module_table[[node_col]],
-    Modularity = module_table[[module_col]],
+    name = as.character(module_table[[node_col]]),
+    Modularity = as.character(module_table[[module_col]]),
     stringsAsFactors = FALSE,
     check.names = FALSE
   )
@@ -56,6 +73,9 @@ normalize_wgcna_module_table <- function(module_table) {
 normalize_graph_builder_params <- function(mode, params = list()) {
   params <- params %||% list()
   mode <- as.character(mode)
+  for (field in c("transfrom.method", "weights")) {
+    if (is.list(params[[field]]) && length(params[[field]])) params[[field]] <- unlist(params[[field]])
+  }
 
   if (mode %in% c("matrix", "matrix_rmt")) {
     defaults <- list(
@@ -111,21 +131,29 @@ required_builder_inputs <- function(mode) {
     matrix_rmt = c("matrix"),
     edge_table = c("edge_table"),
     node_edge = c("edge_table", "node_table"),
+    pie = "edge_table",
+    enrich_go = "enrich_go",
     igraph = c("graph"),
     stringdb = c("stringdb"),
     adjacency = c("adjacency"),
     double_matrix = c("matrix_a", "matrix_b"),
     multi_matrix = c("matrices"),
-    wgcna_tom = c("tom"),
+    wgcna_tom = c("tom", "module_table"),
     consensus = c("graphs_or_adjacency"),
     character()
   )
 }
 
 validate_graph_builder_inputs <- function(mode, inputs) {
-  missing <- setdiff(required_builder_inputs(mode), names(inputs))
+  missing <- setdiff(required_builder_inputs(mode), names(Filter(Negate(is.null), inputs)))
   if (length(missing) > 0) {
-    return(app_failure(sprintf("Missing required builder input: %s", paste(missing, collapse = ", "))))
+    return(app_failure(sprintf("缺少构网输入 %s，请先在数据页导入。", paste(missing, collapse = ", "))))
+  }
+  if (mode == "multi_matrix" && length(inputs$matrices) < 2L) {
+    return(app_failure("多矩阵构网至少需要两个不同的矩阵。"))
+  }
+  if (mode == "consensus" && length(inputs$graphs_or_adjacency) < 2L) {
+    return(app_failure("请至少选择两张网络或邻接矩阵。"))
   }
   app_success(TRUE)
 }
@@ -136,6 +164,8 @@ graph_builder_function_name <- function(mode, inputs) {
     matrix_rmt = "build_graph_from_mat",
     edge_table = if (!is.null(inputs$module_table)) "build_graph_from_module" else "build_graph_from_df",
     node_edge = "build_graph_from_node_edge",
+    pie = "build_graph_from_pie",
+    enrich_go = "build_graph_from_enrichGO",
     igraph = "build_graph_from_igraph",
     stringdb = "build_graph_from_stringdb",
     adjacency = if (!is.null(inputs$module_table)) "build_graph_from_adj_mat_module" else "build_graph_from_adj_mat",
@@ -149,6 +179,12 @@ graph_builder_function_name <- function(mode, inputs) {
 
 graph_builder_call_args <- function(mode, inputs, params) {
   module_annotation <- normalize_module_table(inputs$module_table)
+  if (!is.null(module_annotation) && mode %in% c("double_matrix", "edge_table", "adjacency")) {
+    # The supplied-module variants do not take a module.method argument.
+    params$module.method <- NULL
+  } else if (!is.null(inputs$annotation)) {
+    params$node_annotation <- as.data.frame(inputs$annotation, check.names = FALSE)
+  }
 
   if (identical(mode, "wgcna_tom")) {
     module <- normalize_wgcna_module_table(inputs$module_table)
@@ -185,6 +221,8 @@ graph_builder_call_args <- function(mode, inputs, params) {
       c(list(inputs$edge_table), params)
     },
     node_edge = c(list(node = inputs$node_table, edge = inputs$edge_table), params),
+    pie = c(list(df = inputs$edge_table, node_annotation = inputs$node_table), params),
+    enrich_go = list(df = inputs$enrich_go),
     igraph = c(list(igraph = inputs$graph), params),
     stringdb = c(list(stringdb = inputs$stringdb), params),
     adjacency = if (!is.null(module_annotation)) {
@@ -197,7 +235,20 @@ graph_builder_call_args <- function(mode, inputs, params) {
     } else {
       c(list(inputs$matrix_a, inputs$matrix_b), params)
     },
-    multi_matrix = c(unname(inputs$matrices), params),
+    multi_matrix = {
+      matrices <- inputs$matrices
+      if (length(matrices) > 2L && !is.null(names(matrices))) {
+        reserved <- names(formals(resolve_ggnetview_function("build_graph_from_multi_mat")))
+        extra <- names(matrices)[-c(1L, 2L)]
+        # The first two arguments must bind by position. Avoid accidentally
+        # matching a named extra matrix to a formal parameter such as method.
+        labels <- make.unique(c(reserved, extra))
+        names(matrices) <- c("", "", labels[-seq_along(reserved)])
+      } else {
+        names(matrices) <- NULL
+      }
+      c(matrices, params)
+    },
     wgcna_tom = c(list(inputs$tom), params),
     consensus = c(list(inputs$graphs_or_adjacency), params)
   )
@@ -228,12 +279,22 @@ safe_graph_builder <- function(mode, inputs, params = list()) {
     error = function(e) e
   )
   if (inherits(call_args, "error")) {
-    return(app_failure("Failed to prepare graph builder inputs.", trace = conditionMessage(call_args)))
+    return(app_failure("构网输入检查失败。", trace = conditionMessage(call_args)))
   }
 
   safe_call(
-    do.call(fn, call_args),
-    paste("Failed to build graph with", fn_name)
+    {
+      graph <- do.call(fn, call_args)
+      if (identical(mode, "enrich_go")) {
+        # enrichGO returns node in place of name. Keep its ontology and
+        # hierarchy while adding the vertex metrics required by Visual Lab.
+        graph <- igraph::set_vertex_attr(graph, "name", value = igraph::vertex_attr(graph, "node"))
+        standardize <- resolve_ggnetview_function("build_graph_from_igraph")
+        graph <- standardize(graph, module_attr = "type")
+      }
+      graph
+    },
+    paste("构网失败，请检查输入和参数。", fn_name)
   )
 }
 
@@ -245,6 +306,6 @@ safe_rmt_threshold <- function(matrix, params = list()) {
 
   safe_call(
     do.call(fn, c(list(matrix), params)),
-    "Failed to calculate RMT threshold."
+    "RMT 扫描失败，请检查数据维度与参数。"
   )
 }

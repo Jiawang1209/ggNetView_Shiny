@@ -69,18 +69,9 @@ gallery_recipe_manifest <- function() {
       "environment_arc_collapsed_core"
     ),
     label = c(
-      "Circle network plot",
-      "Grouped matrix network plot",
-      "Graph info and topology",
-      "Environment heatmap",
-      "Mantel pairwise table",
-      "Multi-network comparison",
-      "Triple environment heatmap",
-      "Multi-omics network",
-      "Multi-omics double-matrix network",
-      "Multi-omics environment blocks",
-      "Collapsed-core environment heatmap",
-      "Arc collapsed-core environment heatmap"
+      "环形网络", "分组共现网络", "网络信息与拓扑", "环境因子关联热图",
+      "Mantel 两两检验", "多网络连线比较", "三联环境热图", "多组学共现网络",
+      "双矩阵跨组学网络", "多组学环境分块", "核心聚合热图", "弧形核心聚合热图"
     ),
     output_type = c(
       "plot",
@@ -200,10 +191,16 @@ gallery_layout_graph <- function(module_count = 3L, directed = FALSE) {
 }
 
 register_gallery_examples <- function(registry, root = getOption("ggnetview.app_root", getwd())) {
+  existing <- shiny::isolate(registry$items)
+  known <- Filter(function(item) startsWith(item$name, "gallery_"), existing)
+  names(known) <- vapply(known, `[[`, "", "name")
+  if (all(c("gallery_matrix_graph", "gallery_grouped_matrix", "gallery_enrich_go") %in% names(known))) {
+    return(invisible(known))
+  }
   data <- load_gallery_example_tables(root)
   items <- list()
   add_item <- function(name, type, value, source) {
-    item <- registry_add(registry, name = name, type = type, data = value, source = source)
+    item <- registry_add(registry, name = name, type = type, data = value, source = source, activate = FALSE)
     items[[name]] <<- item
     item
   }
@@ -267,6 +264,18 @@ register_gallery_examples <- function(registry, root = getOption("ggnetview.app_
     "manual-stringdb-starter"
   )
 
+  add_item("gallery_environment", "env_matrix", gallery_environment_fixture(data$matrix)$env,
+           "manual-environment-starter")
+  grouped <- gallery_grouped_fixture()
+  add_item("gallery_grouped_matrix", "matrix", grouped$matrix, "ggNetView::otu_tab")
+  add_item("gallery_grouped_metadata", "sample_metadata", grouped$sample_metadata, "ggNetView::otu_tab")
+  add_item("gallery_pie_nodes", "node_table",
+           data.frame(id = paste0("OTU", 1:6), A = c(7, 4, 2, 3, 6, 5), B = c(1, 4, 7, 4, 1, 2),
+                      C = c(2, 2, 1, 3, 3, 3)), "synthetic-pie-starter")
+  add_item("gallery_enrich_go", "enrich_go",
+           data.frame(ONTOLOGY = rep(c("BP", "MF", "CC"), each = 3),
+                      ID = paste0("Example_", 1:9), Count = c(8, 13, 7, 9, 22, 12, 5, 8, 11)),
+           "synthetic-enrichment-starter")
   invisible(items)
 }
 
@@ -307,8 +316,8 @@ run_gallery_recipe <- function(registry, recipe) {
   }
 
   if (identical(recipe, "grouped_network_plot")) {
-    matrix_item <- gallery_registry_item_by_name(registry, "gallery_matrix")
-    metadata_item <- gallery_registry_item_by_name(registry, "gallery_sample_metadata")
+    matrix_item <- gallery_registry_item_by_name(registry, "gallery_grouped_matrix")
+    metadata_item <- gallery_registry_item_by_name(registry, "gallery_grouped_metadata")
     if (is.null(matrix_item) || is.null(metadata_item)) {
       return(app_failure("Load gallery examples before running this recipe."))
     }
@@ -439,7 +448,7 @@ run_gallery_recipe <- function(registry, recipe) {
       "plot",
       result$value$plot,
       source_ids,
-      list(layout = "fr", layout.module = "adjacent")
+      list(layout = "fr", layout_module = "adjacent")
     )
     link_item <- add_recipe_item(
       "gallery_recipe_multi_network_links",

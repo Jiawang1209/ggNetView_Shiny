@@ -49,6 +49,11 @@ safe_multi_network_compare <- function(graphs, params = list()) {
     return(app_failure("All comparison inputs must be graph objects (igraph or tbl_graph)."))
   }
 
+  if (is.null(names(graphs))) names(graphs) <- paste0("Network_", seq_along(graphs))
+  if (anyNA(names(graphs)) || any(!nzchar(names(graphs))) || anyDuplicated(names(graphs))) {
+    return(app_failure("比较对象需要不同的网络名称，请在构网时分别命名。"))
+  }
+
   # L12 fix: coerce plain igraph objects to tbl_graph so ggNetView_multi_link
   # receives the class it requires (tbl_graph with Modularity/Degree/Strength).
   # tbl_graph objects pass through unchanged; igraph objects are enriched via
@@ -91,10 +96,11 @@ safe_multi_network_compare <- function(graphs, params = list()) {
     )))
   }
 
+  params <- comparison_current_args(params)
   defaults <- list(
     graph_obj_list = graphs,
     layout = "fr",
-    layout.module = "adjacent",
+    layout_module = "adjacent",
     comparisons = TRUE,
     k_nn = 2
   )
@@ -210,6 +216,7 @@ multi_network_report_presets <- function(summary, workflow = "multi_network_comp
     "signal_scope",
     "evidence_label",
     "report_text",
+    "summary_zh",
     "domain_label",
     "interpretation_level",
     "narrative_text",
@@ -244,13 +251,8 @@ multi_network_report_presets <- function(summary, workflow = "multi_network_comp
 
   link_level <- as.character(summary$link_level)
   signal_scope <- ifelse(
-    identical(length(link_level), 0L),
-    character(),
-    ifelse(
-      link_level == "module",
-      "shared module",
-      ifelse(link_level == "node", "shared node", paste("shared", link_level))
-    )
+    link_level == "module", "shared module",
+    ifelse(link_level == "node", "shared node", paste("shared", link_level))
   )
   evidence_label <- sprintf(
     "%s link(s); %s source(s); %s target(s); mean distance=%s",
@@ -266,23 +268,24 @@ multi_network_report_presets <- function(summary, workflow = "multi_network_comp
     signal_scope,
     evidence_label
   )
-  interpretation_level <- report_signal_level(link_count, link_count, mean_distance)
+  # The historical level describes link count only. Plot coordinates are
+  # arbitrary and must never be used as an effect size.
+  interpretation_level <- report_signal_level(link_count, NA_real_)
   domain_label <- sprintf(
     "%s %s-level shared network structure",
     as.character(summary$pair),
     link_level
   )
   narrative_text <- sprintf(
-    "%s shows %s evidence for shared network structure at the %s level, with %s connection(s) across %s source(s) and %s target(s).",
+    "%s shared network structure at the %s level includes %s connection(s) across %s source(s) and %s target(s).",
     as.character(summary$pair),
-    interpretation_level,
     link_level,
     ifelse(is.na(link_count), 0, link_count),
     ifelse(is.na(unique_sources), 0, unique_sources),
     ifelse(is.na(unique_targets), 0, unique_targets)
   )
   caveat_text <- sprintf(
-    "Confirm %s-level shared links against sample metadata, module labels, and biological context before treating them as conserved mechanisms.",
+    "Confirm %s-level links against sample metadata. The level describes link counts only. Distances are in plot coordinates.",
     link_level
   )
 
@@ -295,6 +298,10 @@ multi_network_report_presets <- function(summary, workflow = "multi_network_comp
     signal_scope = signal_scope,
     evidence_label = evidence_label,
     report_text = report_text,
+    summary_zh = sprintf("%s 中有 %s 条%s连线，涉及两侧各 %s 和 %s 个端点。",
+      summary$pair, link_count,
+      ifelse(link_level == "module", "模块", ifelse(link_level == "node", "共享节点", "模块内共享节点")),
+      unique_sources, unique_targets),
     domain_label = domain_label,
     interpretation_level = interpretation_level,
     narrative_text = narrative_text,
@@ -374,6 +381,7 @@ environment_report_presets <- function(summary, workflow = "environment_link") {
     "signal_direction",
     "evidence_label",
     "report_text",
+    "summary_zh",
     "domain_label",
     "interpretation_level",
     "narrative_text",
@@ -451,9 +459,8 @@ environment_report_presets <- function(summary, workflow = "environment_link") {
   )
   domain_label <- paste(summary$env_block, summary$spec_block, "association", sep = "-")
   narrative_text <- sprintf(
-    "%s has %s %s evidence in the %s workflow: %s of %s tested links are statistically supported, the dominant direction is %s, and the strongest link is %s (r=%s, p=%s).",
+    "%s (%s, %s): %s of %s links are statistically supported at raw P <= 0.05. Direction: %s. Largest absolute coefficient: %s (r=%s, p=%s).",
     block_pair,
-    interpretation_level,
     summary$method,
     workflow,
     ifelse(is.na(summary$significant_count), 0, summary$significant_count),
@@ -478,6 +485,11 @@ environment_report_presets <- function(summary, workflow = "environment_link") {
     signal_direction = signal_direction,
     evidence_label = evidence_label,
     report_text = report_text,
+    summary_zh = paste0(summary$spec_block, " 与 ", summary$env_block, " 共有 ",
+      summary$link_count, " 条关联记录，其中 ", summary$significant_count, " 条原始 P ≤ 0.05。",
+      ifelse(is.na(summary$strongest_correlation), "本组无可用的相关系数。",
+        sprintf("相关系数绝对值最大的组合为 %s（r = %.3f，P = %.3g）。",
+          summary$strongest_link, summary$strongest_correlation, summary$strongest_pvalue))),
     domain_label = domain_label,
     interpretation_level = interpretation_level,
     narrative_text = narrative_text,
@@ -527,17 +539,16 @@ interpret_environment_links <- function(stats) {
     "unknown",
     ifelse(details$Correlation > 0, "positive", ifelse(details$Correlation < 0, "negative", "zero"))
   )
-  details$significant <- if ("p_signif" %in% names(details)) {
-    nzchar(as.character(details$p_signif)) | (!is.na(details$Pvalue) & details$Pvalue < 0.05)
-  } else {
-    !is.na(details$Pvalue) & details$Pvalue < 0.05
-  }
+  # v0.3.0 uses the raw, inclusive p-value cutoff for displayed links.
+  # Provide BH-adjusted p-values separately across the returned tests.
+  details$significant <- is.finite(details$Pvalue) & details$Pvalue <= 0.05
+  details$Pvalue_BH <- stats::p.adjust(details$Pvalue, method = "BH")
   details$link_label <- paste(details$ID, details$Type, sep = " ~ ")
 
   split_key <- interaction(details$env_block, details$spec_block, details$method, drop = TRUE, lex.order = TRUE)
   summary_rows <- lapply(split(details, split_key), function(df) {
     strongest_index <- if (all(is.na(df$abs_correlation))) {
-      1L
+      NA_integer_
     } else {
       which.max(replace(df$abs_correlation, is.na(df$abs_correlation), -Inf))
     }
@@ -546,12 +557,12 @@ interpret_environment_links <- function(stats) {
       spec_block = df$spec_block[[1]],
       method = df$method[[1]],
       link_count = nrow(df),
-      significant_count = sum(isTRUE(df$significant) | df$significant, na.rm = TRUE),
+      significant_count = sum(df$significant, na.rm = TRUE),
       positive_count = sum(df$direction == "positive", na.rm = TRUE),
       negative_count = sum(df$direction == "negative", na.rm = TRUE),
-      strongest_link = df$link_label[[strongest_index]],
-      strongest_correlation = df$Correlation[[strongest_index]],
-      strongest_pvalue = df$Pvalue[[strongest_index]],
+      strongest_link = df$link_label[strongest_index],
+      strongest_correlation = df$Correlation[strongest_index],
+      strongest_pvalue = df$Pvalue[strongest_index],
       mean_abs_correlation = if (all(is.na(df$abs_correlation))) NA_real_ else mean(df$abs_correlation, na.rm = TRUE),
       stringsAsFactors = FALSE
     )
@@ -597,7 +608,7 @@ summarize_multi_network_topology <- function(graphs, params = list()) {
     if (!"Topology" %in% names(topology)) {
       topology$Topology <- rownames(topology) %||% seq_len(nrow(topology))
     }
-    value_col <- intersect(c("Value", "value", "Real", "real", "Network", "network"), names(topology))
+    value_col <- intersect(c("Target_network", "Value", "value", "Real", "real", "Network", "network"), names(topology))
     if (!length(value_col)) {
       numeric_cols <- names(topology)[vapply(topology, is.numeric, logical(1))]
       value_col <- if (length(numeric_cols)) numeric_cols[[1]] else NA_character_
@@ -670,8 +681,24 @@ align_group_info_for_matrix <- function(mat, group_info) {
     )
   }
 
+  if (anyNA(matching$Group) || any(!nzchar(trimws(matching$Group)))) {
+    stop("分组表中存在空组名，请检查 Group 列。", call. = FALSE)
+  }
   aligned <- matching[match(samples, matching$Sample), , drop = FALSE]
   aligned[, c("Sample", "Group"), drop = FALSE]
+}
+
+# Accept saved configurations with legacy aliases. Forward one spelling only,
+# otherwise ggNetView treats the old and new names as conflicting arguments.
+comparison_current_args <- function(params) {
+  aliases <- c("layout.module" = "layout_module", label_offset = "group_label_offset",
+               label_size = "group_label_size")
+  for (old in intersect(names(aliases), names(params))) {
+    current <- aliases[[old]]
+    if (is.null(params[[current]])) params[[current]] <- params[[old]]
+    params[[old]] <- NULL
+  }
+  params
 }
 
 safe_multi_group_network <- function(mat, group_info = NULL, params = list()) {
@@ -690,6 +717,10 @@ safe_multi_group_network <- function(mat, group_info = NULL, params = list()) {
     }
   }
 
+  if (length(unique(group_info$Group)) < 2L || min(table(group_info$Group)) < 2L) {
+    return(app_failure("分组构网需要至少两组，每组至少两个样本。"))
+  }
+  params <- comparison_current_args(params)
   defaults <- list(
     mat = mat,
     group_info = group_info,
@@ -698,24 +729,57 @@ safe_multi_group_network <- function(mat, group_info = NULL, params = list()) {
     r.threshold = 0.2,
     p.threshold = 1,
     layout = "circle",
-    layout.module = "adjacent"
+    layout_module = "adjacent"
   )
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
-  call_args <- filter_function_call_args(fn, call_args)
-
-  result <- safe_call(
-    do.call(fn, call_args),
-    "Failed to build grouped multi-network plot."
-  )
+  # ggNetView_multi() passes graphical arguments to ggNetView() via ... .
+  # Do not discard these arguments or pass group-only layout fields through.
+  supported <- c(names(formals(fn)), "layout_module", "orientation", "angle", "scale",
+                 "anchor_dist", "edge_alpha", "edge_curve", "node_fill", "k_nn")
+  call_args <- call_args[names(call_args) %in% supported]
+  if (!is.null(call_args$nrow) && !is.null(call_args$ncol) &&
+      as.double(call_args$nrow) * call_args$ncol < length(unique(group_info$Group))) {
+    return(app_failure("设置的行数和列数不足以容纳所有分组。"))
+  }
+  counts <- table(group_info$Group)
+  # A two-sample group has no residual degrees of freedom for a
+  # correlation p-value. Never manufacture an edge by changing thresholds.
+  skipped <- if (call_args$method %in% c("cor", "WGCNA")) names(counts)[counts < 3L] else character()
+  if (length(skipped) == length(counts)) {
+    return(app_failure("所有分组都少于 3 个样本，无法检验相关性。"))
+  }
+  group_info$sample_count <- as.integer(counts[group_info$Group])
+  group_info$included <- !group_info$Group %in% skipped
+  result <- safe_call({
+    if (!length(skipped)) {
+      p <- do.call(fn, call_args, envir = baseenv())
+      labels <- unique(group_info$Group)
+      p + patchwork::plot_annotation(tag_levels = list(labels))
+    } else {
+      plots <- lapply(unique(group_info$Group), function(group) {
+        if (group %in% skipped) {
+          return(ggplot2::ggplot() + ggplot2::theme_void() +
+            ggplot2::annotate("text", x = 0, y = 0,
+              label = sprintf("%s\nn = %d < 3\nCorrelation unavailable", group, counts[[group]])))
+        }
+        args <- call_args
+        args$nrow <- args$ncol <- NULL
+        args$group_info <- group_info[group_info$Group == group, c("Sample", "Group")]
+        do.call(fn, args, envir = baseenv()) + patchwork::plot_annotation(title = group)
+      })
+      patchwork::wrap_plots(plots, nrow = call_args$nrow, ncol = call_args$ncol)
+    }
+  }, "分组网络绘制失败。")
   if (!result$ok) {
     return(result)
   }
 
-  app_success(list(
-    plot = result$value,
-    group_info = group_info,
-    raw = result$value
-  ))
+  plot <- result$value & ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 10),
+    plot.tag = ggplot2::element_text(size = 13, face = "bold"),
+    legend.position = if (isTRUE(params$show_legends)) "bottom" else "none"
+  )
+  app_success(list(plot = plot, group_info = group_info, raw = result$value))
 }
 
 parse_table_blocks <- function(text, available_columns, default_name = "Block") {
@@ -833,12 +897,12 @@ parse_environment_option_list <- function(text, allowed = NULL) {
   if (is.null(text) || length(text) == 0L || !nzchar(trimws(as.character(text[[1]])))) {
     return(character())
   }
-  values <- trimws(unlist(strsplit(as.character(text[[1]]), "\\s*(?:,|;|\\||\\r?\\n)+\\s*", perl = TRUE)))
+  values <- trimws(unlist(strsplit(as.character(text), "\\s*(?:,|;|\\||\\r?\\n)+\\s*", perl = TRUE)))
   values <- values[nzchar(values)]
   if (!is.null(allowed)) {
     values <- values[values %in% allowed]
   }
-  unique(values)
+  values
 }
 
 optional_positive_numeric <- function(x) {
@@ -919,7 +983,7 @@ environment_geometry_params <- function(
   allowed_group_layouts <- c("circle", "row", "column", "square", "diamond", "triangle", "triangle_down", "snake", "arc")
 
   params <- list()
-  orientation <- parse_environment_option_list(orientation_text, allowed_orientations)
+  orientation <- unique(parse_environment_option_list(orientation_text, allowed_orientations))
   if (length(orientation)) {
     params$orientation <- orientation
   }
@@ -1064,7 +1128,7 @@ filter_function_call_args <- function(fn, call_args) {
       eval(fn_formals$group_layout, envir = baseenv()),
       error = function(e) NULL
     )
-    if (is.character(group_choices) && length(group_choices) && !call_args$group_layout %in% group_choices) {
+    if (is.character(group_choices) && length(group_choices) > 1L && !call_args$group_layout %in% group_choices) {
       call_args$group_layout <- group_choices[[1]]
     }
   }
@@ -1072,79 +1136,68 @@ filter_function_call_args <- function(fn, call_args) {
   call_args
 }
 
+# psych::corr.test() attempts to construct a zero-length CI table for a
+# singleton self-correlation, causing "invalid 'row.names' length". The
+# three ggNetView 0.3.0 heatmaps only read r and p. For singleton blocks,
+# omit the unused CI in a local copy of the plotting closure. Never modify
+# either package namespace or change the selected variables.
+heatmap_singleton_compat <- function(fn, env_select, spec_select = NULL) {
+  if (!any(lengths(c(env_select, spec_select)) == 1L)) return(fn)
+  no_ci <- function(expr) {
+    if (!is.call(expr)) return(expr)
+    if (identical(expr[[1L]], quote(psych::corr.test))) {
+      expr$ci <- FALSE
+      return(expr)
+    }
+    as.call(lapply(expr, no_ci))
+  }
+  body(fn) <- no_ci(body(fn))
+  fn
+}
+
+# When p = 0, -log10(p) is infinite. Clamp only the plotted width to the
+# upper end of the legend. The raw p-values in the result stay unchanged.
+heatmap_finite_widths <- function(value) {
+  for (i in 1:2) {
+    if (!inherits(value[[i]], "ggplot")) next
+    width <- value[[i]]$scales$get_scales("linewidth")
+    if (!is.null(width)) width$oob <- scales::squish_infinite
+  }
+  value
+}
+
+# The quick-link adapter keeps the compact layout of saved v0.2 workflows.
+# The interactive heatmap page uses the full v0.3 geometry API below.
 safe_environment_link <- function(env, spec, env_select = NULL, spec_select = NULL, env_blocks = NULL, spec_blocks = NULL, env_spec_pairs = NULL, params = list()) {
-  fn <- resolve_ggnetview_function("gglink_heatmaps")
-  if (is.null(fn)) {
-    return(app_failure("Cannot find ggNetView function: gglink_heatmaps"))
-  }
+  if (identical(params$group_layout, "arc")) params$group_layout <- "circle"
+  params$group_angle <- params$group_arc_angle <- NULL
+  safe_environment_heatmap(env, spec, env_select, spec_select, env_blocks,
+                           spec_blocks, env_spec_pairs, params)
+}
 
-  env <- as.data.frame(env, check.names = FALSE)
-  spec <- as.data.frame(spec, check.names = FALSE)
-  env_blocks <- env_blocks %||% params$env_blocks
-  spec_blocks <- spec_blocks %||% params$spec_blocks
-  block_selectors <- environment_block_selectors(
-    env,
-    spec,
-    env_blocks = env_blocks,
-    spec_blocks = spec_blocks
-  )
-  params$env_blocks <- NULL
-  params$spec_blocks <- NULL
-  env_spec_pairs <- env_spec_pairs %||% params$env_spec_pairs
-  params$env_spec_pairs <- env_spec_pairs
-  if (is.null(env_select)) {
-    env_select <- block_selectors$env_select
+# ggNetView's heatmap and Mantel routines consume samples by row position.
+# Reject partial matches and align exact IDs, including square matrices.
+align_environment_samples <- function(feature_matrix, environment_matrix) {
+  ids <- colnames(feature_matrix)
+  if (length(ids) < 3L || anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids)) {
+    stop("特征矩阵至少需要 3 个样本，各列样本 ID 需非空且唯一。", call. = FALSE)
   }
-  if (is.null(spec_select)) {
-    spec_select <- block_selectors$spec_select
+  matches <- function(x) length(x) == length(ids) && !anyDuplicated(x) && setequal(x, ids)
+  by_row <- matches(rownames(environment_matrix))
+  by_col <- matches(colnames(environment_matrix))
+  if (by_row && by_col) {
+    stop("环境矩阵的行名和列名都与样本 ID 匹配，请区分环境变量名与样本 ID。", call. = FALSE)
   }
-  if (is.null(env_select) || is.null(spec_select)) {
-    return(app_failure(paste(
-      c("No valid environment/species blocks were provided.", block_selectors$warnings),
-      collapse = "\n"
-    )))
+  if (!by_row && !by_col) {
+    stop("两个矩阵的样本 ID 集合不一致。请核对环境矩阵的行名或列名，需与特征矩阵列名完全匹配。", call. = FALSE)
   }
-  pair_params <- apply_environment_pair_params(params, env_select, spec_select)
-  if (!isTRUE(pair_params$ok)) {
-    return(app_failure(pair_params$message))
+  env <- if (by_row) environment_matrix else t(as.matrix(environment_matrix))
+  env <- as.data.frame(env[ids, , drop = FALSE], check.names = FALSE)
+  spec <- as.data.frame(t(as.matrix(feature_matrix)), check.names = FALSE)
+  if (!all(vapply(env, is.numeric, logical(1))) || !all(vapply(spec, is.numeric, logical(1)))) {
+    stop("环境变量和特征值都需要为数值型。", call. = FALSE)
   }
-  params <- pair_params$params
-
-  defaults <- list(
-    env = env,
-    spec = spec,
-    env_select = env_select,
-    spec_select = spec_select,
-    relation_method = "correlation",
-    cor.method = "pearson",
-    orientation = "top_right",
-    group_layout = "circle",
-    seed = 1115L
-  )
-  call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
-  call_args <- filter_function_call_args(fn, call_args)
-
-  result <- safe_call(
-    do.call(fn, call_args),
-    "Failed to calculate environment links."
-  )
-  if (!result$ok) {
-    return(result)
-  }
-
-  value <- result$value
-  app_success(list(
-    plot = value[[1]],
-    curved_plot = value[[2]],
-    stats = value[[3]],
-    env_select = env_select,
-    spec_select = spec_select,
-    comparison_pairs = pair_params$pairs,
-    comparison_warnings = pair_params$warnings,
-    block_warnings = c(block_selectors$warnings, pair_params$warnings),
-    call_params = call_args,
-    raw = value
-  ))
+  list(spec = spec, env = env)
 }
 
 safe_environment_heatmap <- function(env, spec, env_select = NULL, spec_select = NULL, env_blocks = NULL, spec_blocks = NULL, env_spec_pairs = NULL, params = list(), fn_name = "gglink_heatmaps") {
@@ -1184,6 +1237,14 @@ safe_environment_heatmap <- function(env, spec, env_select = NULL, spec_select =
     return(app_failure(pair_params$message))
   }
   params <- pair_params$params
+  if (is.null(params$orientation)) {
+    quadrants <- c("top_right", "bottom_right", "top_left", "bottom_left")
+    if (length(env_select) > length(quadrants)) return(app_failure("热图最多支持 4 个环境分块。"))
+    params$orientation <- quadrants[seq_along(env_select)]
+  }
+  if (length(env_select) != length(params$orientation)) {
+    return(app_failure("请为每个环境分块选择一个不同的热图方位。"))
+  }
 
   defaults <- list(
     env = env,
@@ -1195,7 +1256,7 @@ safe_environment_heatmap <- function(env, spec, env_select = NULL, spec_select =
     cor.use = "pairwise",
     mantel_kind = "block_vs_col",
     permutations = 99L,
-    seed = 1115L,
+    mantel.seed = 1115L,
     spec_collapse = FALSE,
     drop_nonsig = FALSE,
     orientation = "top_right",
@@ -1205,10 +1266,10 @@ safe_environment_heatmap <- function(env, spec, env_select = NULL, spec_select =
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
   call_args <- filter_function_call_args(fn, call_args)
 
-  result <- safe_call(
-    do.call(fn, call_args),
-    "Failed to calculate manual environment heatmap."
-  )
+  result <- safe_call({
+    fn <- heatmap_singleton_compat(fn, env_select, spec_select)
+    heatmap_finite_widths(do.call(fn, call_args, envir = baseenv()))
+  }, "环境热图绘制失败。")
   if (!result$ok) {
     return(result)
   }
@@ -1281,6 +1342,7 @@ safe_module_environment_heatmap <- function(graph, env, otu_mat, env_blocks = NU
     return(app_failure("Module environment heatmap requires a non-negative heatmap distance."))
   }
 
+  params <- comparison_current_args(params)
   defaults <- list(
     graph_obj = graph,
     env = env,
@@ -1293,20 +1355,20 @@ safe_module_environment_heatmap <- function(graph, env, otu_mat, env_blocks = NU
     cor.use = "pairwise",
     mantel_kind = "block_vs_col",
     permutations = 99L,
-    seed = 1115L,
+    mantel.seed = 1115L,
     drop_nonsig = FALSE,
     layout = "circle",
-    layout.module = "adjacent",
+    layout_module = "adjacent",
     orientation = orientation,
     distance = 3
   )
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
   call_args <- filter_function_call_args(fn, call_args)
 
-  result <- safe_call(
-    do.call(fn, call_args),
-    "Failed to calculate module environment heatmap."
-  )
+  result <- safe_call({
+    fn <- heatmap_singleton_compat(fn, env_select)
+    heatmap_finite_widths(do.call(fn, call_args, envir = baseenv()))
+  }, "模块热图绘制失败。")
   if (!result$ok) {
     return(result)
   }
@@ -1337,7 +1399,7 @@ graph_to_triple_tables <- function(graph) {
     stop("Graph edge table must contain from/to columns.", call. = FALSE)
   }
   if (!"weight" %in% names(edges)) {
-    edges$weight <- 1
+    edges$weight <- rep(1, nrow(edges))
   }
   edges <- edges[, c("from", "to", "weight"), drop = FALSE]
 
@@ -1373,7 +1435,7 @@ sample_table_for_triple <- function(x, sample_col = "Sample") {
   if (is.null(samples) || any(!nzchar(samples))) {
     samples <- paste0("S", seq_len(nrow(x)))
   }
-  data.frame(Sample = samples, x, check.names = FALSE)
+  data.frame(stats::setNames(list(samples), sample_col), x, check.names = FALSE)
 }
 
 safe_environment_triple_heatmap <- function(env, experiment, graph, params = list()) {
@@ -1389,48 +1451,64 @@ safe_environment_triple_heatmap <- function(env, experiment, graph, params = lis
 
   env <- as.data.frame(env, check.names = FALSE)
   experiment <- as.data.frame(experiment, check.names = FALSE)
-  common_samples <- intersect(rownames(env), rownames(experiment))
-  if (length(common_samples) >= 3L) {
-    env <- env[common_samples, , drop = FALSE]
-    experiment <- experiment[common_samples, , drop = FALSE]
-  }
-
+  # Join hubs by feature name. The historical hub_n argument instead
+  # associates the highest degree vertices positionally with experiment rows.
   graph_nodes <- tables$nodes$node
-  feature_count_param <- params$feature_count
-  if (is.null(feature_count_param)) {
-    feature_count_param <- min(3L, ncol(experiment))
-  }
-  feature_count <- as.integer(feature_count_param)
-  feature_count <- max(1L, min(feature_count, ncol(experiment), max(1L, length(graph_nodes) - 1L)))
   preferred_features <- intersect(graph_nodes, colnames(experiment))
-  if (length(preferred_features) >= feature_count) {
-    feature_names <- preferred_features[seq_len(feature_count)]
-  } else {
-    feature_names <- unique(c(preferred_features, colnames(experiment)))[seq_len(feature_count)]
+  if (!length(preferred_features) || length(graph_nodes) < 2L) {
+    return(app_failure("三联图需要至少两个节点，且至少一个节点名与特征 ID 一致。"))
   }
-  experiment <- experiment[, feature_names, drop = FALSE]
-
+  feature_count <- optional_positive_integer(params$feature_count %||% 3L)
+  if (is.null(feature_count) || feature_count < 1L) {
+    return(app_failure("请填写有效的中心特征数。"))
+  }
+  feature_count <- min(feature_count, length(preferred_features), length(graph_nodes) - 1L)
+  experiment <- experiment[, preferred_features[seq_len(feature_count)], drop = FALSE]
+  sample_col <- make.unique(c(names(env), names(experiment), "Sample"))
+  sample_col <- sample_col[[length(sample_col)]]
   defaults <- list(
-    Environment = sample_table_for_triple(env),
-    Experiment = sample_table_for_triple(experiment),
+    Environment = sample_table_for_triple(env, sample_col),
+    Experiment = sample_table_for_triple(experiment, sample_col),
     edge = tables$edges,
     node = tables$nodes,
-    sample_col = "Sample",
-    hub_n = ncol(experiment),
+    sample_col = sample_col,
     r = 6
   )
   call_args <- utils::modifyList(defaults, params[names(params) != "feature_count"], keep.null = TRUE)
 
   result <- safe_call(
-    do.call(fn, call_args),
+    do.call(fn, call_args, envir = baseenv()),
     "Failed to calculate triple environment heatmap."
   )
   if (!result$ok) {
     return(result)
   }
 
+  # Use the returned plot as a template. The package's original horizontal
+  # legend and unrotated labels overlap at typical Shiny preview widths.
+  plot <- result$value + ggplot2::theme(
+    legend.position = "right", legend.box = "vertical",
+    legend.key.size = grid::unit(3.5, "mm"),
+    legend.spacing.y = grid::unit(1.5, "mm"),
+    legend.margin = ggplot2::margin(0, 1, 0, 32),
+    legend.text = ggplot2::element_text(size = 7),
+    legend.title = ggplot2::element_text(size = 8)
+  )
+  plot <- plot + ggplot2::scale_size_continuous(range = c(2, 7), guide = "none")
+  plot$layers <- lapply(plot$layers, function(layer) {
+    if (!"x_lab" %in% names(layer$data) || !is.null(layer$aes_params$hjust)) return(layer)
+    label <- utils::modifyList(layer$aes_params, list(angle = 52, hjust = 0, size = 3))
+    ggplot2::ggproto(NULL, layer, aes_params = label)
+  })
+  groups <- unique(tables$nodes$annotation)
+  if (length(groups) > 6L) {
+    # The package supplies exactly six manual node colours and shapes.
+    plot <- plot +
+      ggplot2::scale_fill_manual(values = grDevices::hcl.colors(length(groups), "Dark 3")) +
+      ggplot2::scale_shape_manual(values = rep(21, length(groups)))
+  }
   app_success(list(
-    plot = result$value,
+    plot = plot,
     nodes = tables$nodes,
     edges = tables$edges,
     experiment = experiment,
@@ -1472,6 +1550,7 @@ safe_mantel_table <- function(spec, env, params = list()) {
   params$mantel.method2 <- NULL
 
   if (identical(kind, "col_vs_col")) {
+    params$alternative <- params$alternative %||% params$mantel.alternative
     return(safe_mantel_pairwise(spec, env, params = params))
   }
 
@@ -1509,4 +1588,41 @@ safe_link_heatmap_adaptive <- function(env, spec, env_select = NULL, spec_select
     env_spec_pairs = env_spec_pairs, params = params,
     fn_name = "gglink_heatmaps_2"
   )
+}
+
+# A block-to-block Mantel test has a different input contract from the
+# column tests. Control variables for partial Mantel come from a third,
+# separately aligned table and are never added to the tested blocks.
+safe_mantel_blocks <- function(spec, env, params = list(), control = NULL) {
+  fn <- resolve_ggnetview_function("mantel_between_blocks")
+  if (is.null(fn)) return(app_failure("当前版本缺少 mantel_between_blocks()。"))
+  selectors <- environment_block_selectors(env, spec, params$env_blocks, params$spec_blocks)
+  if (length(selectors$warnings) || is.null(selectors$env_select) || is.null(selectors$spec_select)) {
+    return(app_failure(paste(c("请检查环境和特征分块定义。", selectors$warnings), collapse = "\n")))
+  }
+  call_args <- list(
+    spec = spec, env = env, spec_select = selectors$spec_select, env_select = selectors$env_select,
+    test_type = if (is.null(control)) "mantel" else "mantel.partial", env_ctrl = control,
+    method = params$method %||% "pearson",
+    spec_dist_method = params$spec_dist_method %||% "bray",
+    env_dist_method = params$env_dist_method %||% "euclidean",
+    seed = params$seed %||% 1115L, permutations = params$permutations %||% 99L
+  )
+  result <- safe_call(do.call(fn, call_args), "分块 Mantel 检验失败。")
+  if (result$ok) {
+    result$value$env_block <- result$value$Type
+    result$value$spec_block <- result$value$ID
+    result$value$method <- call_args$test_type
+  }
+  result
+}
+
+# ggNetView 0.3.0 ships 18 named samples in three groups (KO, OE, WT).
+# Limit only this gallery fixture to the 25 most abundant ASVs.
+gallery_grouped_fixture <- function() {
+  abundance <- ggNetView::otu_tab
+  keep <- utils::head(order(rowSums(abundance), decreasing = TRUE), 25L)
+  ids <- colnames(abundance)
+  list(matrix = abundance[keep, , drop = FALSE],
+       sample_metadata = data.frame(Sample = ids, Group = sub("[0-9]+$", "", ids)))
 }

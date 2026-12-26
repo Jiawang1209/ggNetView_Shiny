@@ -145,138 +145,55 @@ test_that("empty result table is safe for stale topology clearing", {
 
 source(test_path("../../inst/app/modules/mod_visual_lab.R"))
 
-test_that("visual lab params are stable and JSON-friendly", {
-  params <- visual_lab_params(
-    layout = "nicely",
-    layout_module = "adjacent",
-    show_labels = TRUE,
-    label_layout = "two_column",
-    label_wrap_width = 18,
-    label_outer_pad = 0.4,
-    bandwidth_scale = 1,
-    point_size_min = 1,
-    point_size_max = 10,
-    add_group_outer = TRUE,
-    drop_others = FALSE,
-    seed = 1115
-  )
+source(test_path("../../inst/app/modules/mod_landing.R"))
+visual_fixture <- readRDS(test_path("../../inst/extdata/workbench_demo.rds"))$graph
 
-  expect_equal(params$layout, "nicely")
-  expect_equal(params$layout.module, "adjacent")
-  expect_true(params$label)
-  expect_equal(params$label_layout, "two_column")
-  expect_equal(params$label_wrap_width, 18)
-  expect_equal(params$label_outer_pad, 0.4)
-  expect_equal(params$bandwidth_scale, 1)
-  expect_equal(params$pointsize, c(1, 10))
-  expect_true(params$add_group_outer)
-  expect_false(params$dropOthers)
-  expect_equal(params$seed, 1115L)
+test_that("Visual Lab sends v0.3.0 native mappings, scales and scoped geometry", {
+  settings <- list(layout = "WGCNA", group_by = "Modularity", node_size = "Degree",
+    layout_module = "adjacent", show_labels = TRUE, label_layout = "label_circle",
+    label_wrap_width = 24, label_outer_pad = 0.6, bandwidth_scale = 1.2,
+    point_size_min = 2, point_size_max = 12, add_group_outer = TRUE,
+    seed = 42, node_add = 9, layout_r = 1.5, shrink = 0.8, inner_shrink = 0.65, k_nn = 6,
+    push_others_delta = 0.25, jitter = TRUE, jitter_sd = 0.03, plot_line = TRUE, curve = TRUE,
+    curvature = 0.35, linealpha = 0, edge_color = "corr_direction", edge_width = "weight",
+    pointlabel = "top3", pointlabelsize = 4, angle = 5, module_outline = TRUE, outline_method = "kde")
+  params <- visual_lab_params(settings, visual_fixture)
+  expect_true(all(names(params) %in% names(formals(ggNetView::ggNetView))))
+  expect_true(all(c("layout_module", "node_size_range", "module_outline_method", "edge_color") %in% names(params)))
+  expect_equal(params$node_size_range, c(2, 12))
+  expect_equal(params$module_label_layout, "label_circle")
+  expect_equal(params$module_outline_bandwidth, 1.2)
+  expect_equal(params$module_label_pad, 0.6)
+  expect_equal(params$module_label_wrap, 24)
+  expect_true(params$module_label)
+  expect_true(params$network_outline)
+  expect_true(params$node_jitter)
+  expect_equal(params$node_jitter_sd, 0.03)
+  expect_equal(params$angle, 5 * pi / 180)
+  expect_equal(params$edge_curvature, 0.35)
+  expect_equal(params$edge_alpha, 0)
+  expect_equal(params$edge_color, "corr_direction")
+  expect_equal(params$edge_width, "weight")
+  expect_equal(params$node_label, "top3")
+  expect_equal(params$node_label_size, 4)
+  for (key in c("layout", "layout_module", "seed", "node_add", "shrink", "inner_shrink", "k_nn", "push_others_delta"))
+    expect_equal(params[[key]], settings[[key]])
 })
 
-test_that("visual lab params expose manual layout and rendering controls", {
-  params <- visual_lab_params(
-    layout = "WGCNA",
-    layout_module = "order",
-    show_labels = FALSE,
-    label_layout = "label_circle",
-    label_wrap_width = 24,
-    label_outer_pad = 0.6,
-    bandwidth_scale = 1.2,
-    point_size_min = 2,
-    point_size_max = 12,
-    add_group_outer = TRUE,
-    drop_others = TRUE,
-    seed = 42,
-    node_add = 9,
-    ring_n = 5,
-    r = 1.5,
-    center = FALSE,
-    shrink = 0.8,
-    inner_shrink = 0.65,
-    k_nn = 6,
-    push_others_delta = 0.25,
-    jitter = TRUE,
-    jitter_sd = 0.03,
-    plot_line = FALSE,
-    curve = TRUE,
-    curvature = 0.35,
-    linealpha = 0.6,
-    linecolor = "#123456",
-    pointlabel = "top3",
-    pointlabelsize = 4
-  )
-
-  expect_equal(params$node_add, 9)
-  expect_equal(params$ring_n, 5)
-  expect_equal(params$r, 1.5)
-  expect_false(params$center)
-  expect_equal(params$shrink, 0.8)
-  expect_equal(params$inner_shrink, 0.65)
-  expect_equal(params$k_nn, 6)
-  expect_equal(params$push_others_delta, 0.25)
-  expect_true(params$jitter)
-  expect_equal(params$jitter_sd, 0.03)
-  expect_false(params$plot_line)
-  expect_true(params$curve)
-  expect_equal(params$curvature, 0.35)
-  expect_equal(params$linealpha, 0.6)
-  expect_equal(params$linecolor, "#123456")
-  expect_equal(params$pointlabel, "top3")
-  expect_equal(params$pointlabelsize, 4)
+test_that("invalid node ranges, labels and colors produce useful errors", {
+  expect_error(visual_lab_params(list(point_size_min = 4, point_size_max = 1), visual_fixture), "尺寸")
+  expect_error(visual_lab_params(list(pointlabel = "top0"), visual_fixture), "topN")
+  expect_error(visual_lab_params(list(linecolor = "not_a_color"), visual_fixture), "颜色")
+  expect_equal(visual_lab_plot_dimension(Inf, 9), 9)
+  expect_equal(visual_lab_plot_dimension(999, 9), 30)
 })
 
-test_that("visual lab params normalize invalid numeric inputs", {
-  params <- visual_lab_params(NULL, NULL, FALSE, NULL, NULL, NULL, "not-a-number", NULL, NULL, FALSE, FALSE, NULL)
-
-  expect_equal(params$layout, "nicely")
-  expect_equal(params$layout.module, "adjacent")
-  expect_equal(params$label_layout, "two_column")
-  expect_equal(params$label_wrap_width, 18)
-  expect_equal(params$label_outer_pad, 0.4)
-  expect_equal(params$bandwidth_scale, 1)
-
-  clamped <- visual_lab_params("fr", "order", FALSE, "label_circle", 999, -1, -1, -5, 999, FALSE, FALSE, -1)
-  expect_equal(clamped$label_wrap_width, 80)
-  expect_equal(clamped$label_outer_pad, 0.4)
-  expect_equal(clamped$bandwidth_scale, 1)
-  expect_equal(clamped$pointsize, c(1, 50))
-  expect_equal(clamped$seed, 1115L)
-
-  advanced <- visual_lab_params(
-    "fr", "adjacent", FALSE, "two_column", 18, 0.4, 1, 1, 10, FALSE, FALSE, 1115,
-    node_add = -1,
-    ring_n = -1,
-    r = -1,
-    shrink = -1,
-    inner_shrink = -1,
-    k_nn = -1,
-    push_others_delta = NA,
-    jitter_sd = -1,
-    curvature = -1,
-    linealpha = 9,
-    pointlabelsize = -1
-  )
-  expect_equal(advanced$node_add, 7L)
-  expect_null(advanced$ring_n)
-  expect_equal(advanced$r, 1)
-  expect_equal(advanced$shrink, 1)
-  expect_equal(advanced$inner_shrink, 1)
-  expect_equal(advanced$k_nn, 8L)
-  expect_equal(advanced$push_others_delta, 0)
-  expect_equal(advanced$jitter_sd, 0.1)
-  expect_equal(advanced$curvature, 0.25)
-  expect_equal(advanced$linealpha, 1)
-  expect_equal(advanced$pointlabelsize, 5)
-})
-
-test_that("visual lab params JSON is stable before drawing", {
-  params <- visual_lab_params("nicely", "adjacent", FALSE, "two_column", 18, 0.4, 1, 1, 10, FALSE, FALSE, 1115)
-  json <- visual_lab_params_json(params)
-
-  expect_match(json, '"layout": "nicely"', fixed = TRUE)
-  expect_match(json, '"layout.module": "adjacent"', fixed = TRUE)
-  expect_match(json, '"bandwidth_scale": 1', fixed = TRUE)
+test_that("layout constraints and exported script preserve actual arguments", {
+  params <- visual_lab_params(list(layout = "multirings", layout_module = "random", node_size = "Degree"), visual_fixture)
+  expect_equal(params$layout_module, "order")
+  expr <- parse(text = visual_lab_code(params))
+  expect_equal(eval(expr[[2]]), Filter(Negate(is.null), params))
+  expect_equal(length(params$node_fill_values), length(unique(igraph::V(visual_fixture)$Modularity)))
 })
 
 test_that("visual lab exposes manual layout families", {
@@ -335,13 +252,13 @@ test_that("object download controls use explicit selected-object labels", {
   text <- paste(capture.output(print(controls)), collapse = "\n")
 
   expect_s3_class(controls, "shiny.tag.list")
-  expect_match(text, "Selected Object Downloads")
+  expect_match(text, "当前对象")
   expect_match(text, "download_rds")
-  expect_match(text, "Download Object RDS")
+  expect_match(text, "对象 RDS")
   expect_match(text, "download_csv")
-  expect_match(text, "Download Object CSV")
+  expect_match(text, "表格 CSV")
   expect_match(text, "download_params")
-  expect_match(text, "Download Parameters JSON")
+  expect_match(text, "参数 JSON")
 })
 
 test_that("type download controls expose graph exports", {
@@ -349,13 +266,13 @@ test_that("type download controls expose graph exports", {
   text <- paste(capture.output(print(controls)), collapse = "\n")
 
   expect_s3_class(controls, "shiny.tag.list")
-  expect_match(text, "Graph Downloads")
+  expect_match(text, "网络数据")
   expect_match(text, "download_nodes_csv")
-  expect_match(text, "Download Nodes CSV")
+  expect_match(text, "节点 CSV")
   expect_match(text, "download_edges_csv")
-  expect_match(text, "Download Edges CSV")
+  expect_match(text, "连边 CSV")
   expect_match(text, "download_adjacency_csv")
-  expect_match(text, "Download Adjacency CSV")
+  expect_match(text, "邻接矩阵 CSV")
 })
 
 test_that("type download controls group plot exports separately", {
@@ -363,11 +280,11 @@ test_that("type download controls group plot exports separately", {
   text <- paste(capture.output(print(controls)), collapse = "\n")
 
   expect_s3_class(controls, "shiny.tag.list")
-  expect_match(text, "Plot Downloads")
+  expect_match(text, "图形文件")
   expect_match(text, "download_png")
-  expect_match(text, "Download Plot PNG")
+  expect_match(text, "PNG")
   expect_match(text, "download_pdf")
-  expect_match(text, "Download Plot PDF")
+  expect_match(text, "PDF")
 })
 
 test_that("workflow download controls use workflow-level labels", {
@@ -375,11 +292,11 @@ test_that("workflow download controls use workflow-level labels", {
   text <- paste(capture.output(print(controls)), collapse = "\n")
 
   expect_s3_class(controls, "shiny.tag.list")
-  expect_match(text, "Session (&|&amp;) Workflow Downloads")
+  expect_match(text, "会话与工作流")
   expect_match(text, "download_manifest")
-  expect_match(text, "Download Session Manifest CSV")
+  expect_match(text, "对象清单 CSV")
   expect_match(text, "download_workflow_manifest")
-  expect_match(text, "Download Workflow Manifest JSON")
+  expect_match(text, "工作流 JSON")
 })
 
 test_that("export center summarizes the selected object and formats", {

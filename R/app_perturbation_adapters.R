@@ -36,15 +36,10 @@ perturbation_node_names <- function(graph) {
 
 # Module labels available on a graph, for the "module knockout" strategy.
 perturbation_module_values <- function(graph, module_col = "Modularity") {
-  fn <- resolve_ggnetview_function("get_graph_nodes")
-  if (is.null(fn)) {
+  if (!inherits(graph, "igraph") || !module_col %in% igraph::vertex_attr_names(graph)) {
     return(character())
   }
-  nodes <- tryCatch(as.data.frame(fn(graph), check.names = FALSE), error = function(e) NULL)
-  if (is.null(nodes) || !module_col %in% names(nodes)) {
-    return(character())
-  }
-  vals <- unique(as.character(nodes[[module_col]]))
+  vals <- unique(as.character(igraph::vertex_attr(graph, module_col)))
   vals[!is.na(vals) & nzchar(vals)]
 }
 
@@ -58,7 +53,7 @@ normalize_fraction_step <- function(value, default = 0.05) {
 
 safe_network_perturbation <- function(graph, params = list()) {
   if (!inherits(graph, "igraph") && !inherits(graph, "tbl_graph")) {
-    return(app_failure("Network perturbation requires a graph object."))
+    return(app_failure("请选择网络对象。"))
   }
   fn <- resolve_ggnetview_function("get_network_perturbation")
   if (is.null(fn)) {
@@ -73,14 +68,18 @@ safe_network_perturbation <- function(graph, params = list()) {
   if (is.character(target) && length(target) == 0L) {
     target <- NULL
   }
-  step <- normalize_fraction_step(params$fraction_step, 0.05)
-  bootstrap <- suppressWarnings(as.integer(params$bootstrap %||% 100))
-  if (is.na(bootstrap) || bootstrap < 1L) {
-    bootstrap <- 100L
+  if (strategy %in% c("module", "manual") && !length(target)) {
+    return(app_failure("请选择要移除的模块或节点。"))
   }
-  seed <- suppressWarnings(as.integer(params$seed %||% 123))
-  if (is.na(seed)) {
-    seed <- 123L
+  step <- if (strategy %in% c("random", "targeted")) params$fraction_step %||% 0.05 else 0.05
+  if (!isTRUE(is.finite(step)) || step < 0.01 || step >= 1) {
+    return(app_failure("请填写大于等于 0.01 且小于 1 的移除步长。"))
+  }
+  bootstrap <- if (strategy == "random") params$bootstrap %||% 100 else 1
+  seed <- if (strategy == "random") params$seed %||% 123 else 123
+  if (!isTRUE(is.finite(bootstrap)) || bootstrap < 1 || bootstrap != floor(bootstrap) ||
+      !isTRUE(is.finite(seed)) || seed < 0 || seed != floor(seed) || seed > .Machine$integer.max) {
+    return(app_failure("随机重复次数须为正整数，种子须为非负整数。"))
   }
 
   # Ensure fraction grid always terminates at exactly 1.0 regardless of
@@ -96,11 +95,12 @@ safe_network_perturbation <- function(graph, params = list()) {
       target = target,
       module_col = params$module_col %||% "Modularity",
       fractions = fractions,
+      decreasing = isTRUE(params$decreasing %||% TRUE),
       bootstrap = bootstrap,
       seed = seed,
-      plot = TRUE
+      plot = isTRUE(params$plot %||% TRUE)
     ),
-    "Failed to run network perturbation."
+    "结构扰动计算失败。"
   )
   if (!result$ok) {
     return(result)
@@ -120,17 +120,17 @@ safe_perturbation_curve_plot <- function(curve, metric = "LCC_fraction") {
     return(app_failure("Cannot find ggNetView function: ggnetview_perturbation_curve"))
   }
   if (!is.data.frame(curve) || !nrow(curve)) {
-    return(app_failure("No perturbation curve available to plot."))
+    return(app_failure("暂无可绘制的扰动曲线。"))
   }
-  safe_call(fn(curve, metric = metric), "Failed to draw perturbation curve.")
+  safe_call(fn(curve, metric = metric), "绘制扰动曲线失败。")
 }
 
 safe_node_influence <- function(graph, source, params = list()) {
   if (!inherits(graph, "igraph") && !inherits(graph, "tbl_graph")) {
-    return(app_failure("Node influence requires a graph object."))
+    return(app_failure("请选择网络对象。"))
   }
   if (is.null(source) || !length(source) || !any(nzchar(source))) {
-    return(app_failure("Select at least one source node."))
+    return(app_failure("请至少选择一个源节点。"))
   }
   fn <- resolve_ggnetview_function("get_node_influence")
   if (is.null(fn)) {
@@ -140,11 +140,11 @@ safe_node_influence <- function(graph, source, params = list()) {
   graph <- coerce_tbl_graph(graph)
   alpha <- suppressWarnings(as.numeric(params$alpha %||% 0.5))
   if (is.na(alpha) || alpha <= 0 || alpha >= 1) {
-    alpha <- 0.5
+    return(app_failure("衰减系数须在 0 和 1 之间。"))
   }
   delta <- suppressWarnings(as.numeric(params$delta %||% 1))
   if (is.na(delta) || !is.finite(delta)) {
-    delta <- 1
+    return(app_failure("请填写有效的扰动量。"))
   }
 
   result <- safe_call(
@@ -156,7 +156,7 @@ safe_node_influence <- function(graph, source, params = list()) {
       signed = isTRUE(params$signed %||% TRUE),
       drop_source = isTRUE(params$drop_source %||% TRUE)
     ),
-    "Failed to compute node influence."
+    "节点影响力计算失败。"
   )
   if (!result$ok) {
     return(result)
@@ -175,10 +175,13 @@ safe_node_influence <- function(graph, source, params = list()) {
     )
   }
   if ("Influence" %in% names(table)) {
-    table <- table[order(-table$Influence), , drop = FALSE]
+    first <- intersect(c("name", "Influence"), names(table))
+    table <- table[order(-abs(table$Influence)), union(first, names(table)), drop = FALSE]
     rownames(table) <- NULL
   }
-  app_success(table)
+  out <- app_success(table)
+  out$graph <- result$value
+  out
 }
 
 safe_press_perturbation <- function(graph = NULL, cor_mat = NULL, params = list()) {
@@ -187,12 +190,14 @@ safe_press_perturbation <- function(graph = NULL, cor_mat = NULL, params = list(
     return(app_failure("Cannot find ggNetView function: press_perturbation"))
   }
   if (is.null(graph) && is.null(cor_mat)) {
-    return(app_failure("Press perturbation requires a graph object or a correlation matrix."))
+    return(app_failure("请选择网络或作用矩阵。"))
   }
 
   if (!is.null(cor_mat)) {
     cor_mat <- as.matrix(cor_mat)
-    storage.mode(cor_mat) <- "numeric"
+    if (!is.numeric(cor_mat) || ncol(cor_mat) != nrow(cor_mat) || any(!is.finite(cor_mat))) {
+      return(app_failure("请输入有限数值方阵，行名和列名需对应相同节点。"))
+    }
   }
   graph_arg <- if (!is.null(graph)) coerce_tbl_graph(graph) else NULL
 
@@ -205,6 +210,8 @@ safe_press_perturbation <- function(graph = NULL, cor_mat = NULL, params = list(
     self_regulation <- suppressWarnings(as.numeric(self_regulation))
     if (length(self_regulation) != 1L || is.na(self_regulation)) {
       self_regulation <- NULL
+    } else if (!is.finite(self_regulation)) {
+      return(app_failure("请填写有限的自调节系数或留空。"))
     }
   }
 
@@ -215,7 +222,7 @@ safe_press_perturbation <- function(graph = NULL, cor_mat = NULL, params = list(
       self_regulation = self_regulation,
       source = source
     ),
-    "Failed to run press perturbation."
+    "持续扰动计算失败。"
   )
   if (!result$ok) {
     return(result)

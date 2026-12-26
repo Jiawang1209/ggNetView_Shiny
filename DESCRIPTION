@@ -21,7 +21,6 @@ LinkingTo:
     RcppArmadillo
 Imports:
     boot,
-    bsicons,
     bslib,
     dplyr,
     DT,

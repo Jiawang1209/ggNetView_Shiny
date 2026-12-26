@@ -1,17 +1,17 @@
 task_feedback_message <- function(label, phase = c("running", "success", "failure")) {
   phase <- match.arg(phase)
   if (is.null(label)) {
-    label <- "task"
+    label <- "任务"
   }
   label <- trimws(as.character(label))
   if (!nzchar(label)) {
-    label <- "task"
+    label <- "任务"
   }
 
   switch(phase,
-    running = paste0("Running ", label, "..."),
-    success = paste0("Finished ", label, "."),
-    failure = paste0("Failed ", label, ".")
+    running = paste0(label, "进行中…"),
+    success = paste0(label, "已完成"),
+    failure = paste0(label, "失败")
   )
 }
 
@@ -70,9 +70,9 @@ with_task_feedback <- function(session, label, button_ids = character(), expr) {
     message = task_feedback_message(label, "running"),
     value = 0,
     {
-      shiny::incProgress(0.25, detail = "Calling ggNetView API")
+      shiny::incProgress(0.25, detail = "正在处理数据")
       value <- force(expr)
-      shiny::incProgress(0.75, detail = "Finalizing result")
+      shiny::incProgress(0.75, detail = "正在整理结果")
       value
     }
   )
