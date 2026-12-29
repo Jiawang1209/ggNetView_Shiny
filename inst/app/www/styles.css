@@ -408,3 +408,155 @@ body:has(.expanded) { overflow:hidden; }
   .report-details li span { margin-left:0; display:block; }
   .report-export .ggnv-export-buttons .btn { flex:1 1 100%; }
 }
+
+/* Keep the layout and preview tools within reach while tuning a figure. */
+.network-actions .preview-spacing .shiny-input-container {
+  width:auto !important; margin:0 10px 0 0; font-size:13px; white-space:nowrap;
+}
+.preview-spacing .form-check { display:flex; align-items:center; gap:7px; min-height:0; margin:0; }
+.preview-spacing .form-check-input { margin-top:0; cursor:pointer; }
+.preview-spacing label { cursor:pointer; }
+.lab-draw { display:grid; grid-template-columns:auto 1fr; gap:8px; background:var(--paper); padding:5px 0; }
+.lab-settings { border-top:1px solid var(--line); padding-top:12px; }
+.lab-settings .section-head { justify-content:space-between; }
+.wb-body .btn.lab-example { color:var(--accent); border:0; background:var(--soft); font-size:12px; padding:5px 9px; }
+.wb-body .btn.lab-example:hover { background:var(--tint); color:var(--accent-hover); }
+.layout-options { padding:11px 12px; border:1px solid var(--line); border-radius:8px; }
+.layout-options summary { font-weight:550; font-size:13px; cursor:pointer; }
+.layout-options[open] summary { color:var(--accent); }
+.layout-controls { margin-top:12px; }
+.layout-controls :is(.shiny-input-container,.wb-pair) { margin-bottom:11px; }
+.layout-controls .wb-pair .shiny-input-container,.layout-controls .checkbox { margin:0; }
+.layout-controls .checkbox label { font-size:13px; }
+.layout-controls small { display:block; color:var(--muted); line-height:1.55; margin:-3px 0 12px; }
+.layout-controls .form-select { text-overflow:ellipsis; }
+#page_visual_lab .sidebar { overflow-x:hidden; scrollbar-width:thin; }
+#page_visual_lab .sidebar-content { gap:10px; }
+#page_visual_lab .visual-lab-preview-card .section-head { justify-content:space-between; }
+.visual-lab-preview-card { scroll-margin-top:76px; }
+.layout-controls .shiny-panel-conditional { min-width:0; }
+.layout-controls .shiny-panel-conditional:has(> .shiny-input-container:only-child) { margin-bottom:9px; }
+@media (min-width:781px) {
+  #page_visual_lab .sidebar { position:sticky; top:89px; max-height:calc(100dvh - 108px); overflow-y:auto; }
+}
+@media (max-width:1000px) {
+  .network-head { flex-wrap:wrap; }
+}
+@media (max-width:570px) {
+  .network-actions .preview-spacing { margin-right:auto; }
+  .network-actions .preview-spacing .shiny-input-container { margin-right:0; }
+  .layout-tile { font-size:12px; }
+  #page_visual_lab .sidebar { max-height:none; }
+}
+
+/* Reference figures share the plot pane and layout selector. */
+.lab-switch .shiny-input-container { margin:0; }
+.lab-switch .shiny-options-group { display:flex; gap:18px; }
+.lab-switch label { position:relative; margin:0; color:var(--muted); font-size:15px; cursor:pointer; padding:7px 0; }
+.lab-switch input { position:absolute; width:1px; height:1px; opacity:0; }
+.lab-switch label:has(:checked) { color:var(--accent); }
+.lab-switch label:has(:focus-visible) { outline:2px solid var(--accent); }
+.lab-switch:not(.atlas-size) label:has(:checked)::after {
+  content:""; position:absolute; inset:auto 0 -11px; height:2px; background:currentColor;
+}
+.atlas-size .shiny-options-group { gap:0; padding:3px; background:var(--wash); border-radius:9px; }
+.atlas-size label { padding:5px 11px; border-radius:7px; font-size:13px; font-weight:500; }
+.atlas-size label:has(:checked) { background:var(--paper); box-shadow:0 1px 4px #431c3515; }
+.layout-atlas { container-type:inline-size; }
+.atlas-head,.atlas-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.atlas-head { justify-content:space-between; }
+.atlas-head strong { font-size:16px; overflow-wrap:anywhere; }
+.atlas-head span,.atlas-actions small,.atlas-note,.atlas-caption small { color:var(--muted); font-size:12.5px; }
+.atlas-compare { display:grid; grid-template-columns:minmax(0,1fr) minmax(182px,25%); gap:20px; margin:18px 0; }
+.atlas-figure { display:flex; flex-direction:column; justify-content:center; gap:14px; align-items:center; }
+.atlas-image {
+  display:block; aspect-ratio:1; background:white var(--strip) no-repeat center var(--frame) / 100% auto; border-radius:9px;
+}
+.atlas-main { width:min(100%,55vh); }
+.atlas-caption { text-align:center; font-size:14px; font-variant-numeric:tabular-nums; }
+.atlas-caption span { margin-left:16px; }
+.atlas-caption small { display:block; margin-top:4px; }
+.atlas-list { display:flex; flex-direction:column; justify-content:center; gap:10px; }
+.atlas-list>strong { color:var(--muted); font-size:13px; font-weight:500; }
+.atlas-steps { display:grid; gap:8px; }
+.atlas-step {
+  display:flex; gap:12px; align-items:center; padding:8px 10px; border:1px solid var(--line);
+  background:var(--paper); border-radius:10px; text-align:left; line-height:1.4;
+}
+.atlas-step strong { display:block; font-weight:550; }
+.atlas-step small { display:block; font-size:12px; margin-top:4px; color:var(--muted); }
+.atlas-step .atlas-image { width:clamp(46px,7vh,70px); flex:none; }
+.layout-atlas[data-source="large"] .atlas-step .atlas-image { width:42px; }
+.atlas-step:hover { background:var(--wash); }
+.atlas-step[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:var(--soft); }
+.atlas-actions { border-top:1px solid var(--line); padding-top:15px; }
+.atlas-actions small { flex:1 1 170px; }
+.atlas-note { margin-top:10px; line-height:1.75; }
+.atlas-note summary { width:fit-content; cursor:pointer; }
+@container (max-width:600px) {
+  .atlas-compare { display:block; }
+  .atlas-list { margin:12px 0; }
+  .atlas-steps { grid-template-columns:repeat(auto-fit,minmax(92px,1fr)); }
+  .atlas-step { text-align:center; display:block; font-size:13px; padding:5px; }
+  .atlas-step .atlas-image { margin:auto auto 5px; }
+  .atlas-actions small { flex-basis:100%; }
+  .atlas-actions .btn { padding:8px; flex:auto; }
+}
+#page_visual_lab .lab-switch .radio-inline { padding-left:0; margin-left:0; }
+#page_visual_lab .atlas-size .radio-inline { padding-inline:11px; }
+.lab-editor { display:contents; }
+#page_visual_lab:has(#visual_lab-view input[value=atlas]:checked) .lab-editor { display:none; }
+.atlas-index { display:grid; gap:15px; padding:2px; }
+.atlas-index strong { color:var(--muted); font-weight:550; font-size:13px; }
+.atlas-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+.atlas-grid button { background:var(--paper); min-width:0; border:1px solid var(--line); padding:8px; border-radius:10px; }
+.atlas-grid button:hover { background:var(--wash); }
+.atlas-grid button[aria-pressed=true] { border-color:var(--accent); background:var(--soft); color:var(--accent); font-weight:600; }
+.atlas-grid span { display:block; position:relative; overflow:hidden; width:74%; margin:0 auto 5px; aspect-ratio:1; border-radius:7px; }
+.atlas-grid img { position:absolute; bottom:0; left:0; width:100%; height:500%; }
+.atlas-grid small { display:block; line-height:1.3; overflow-wrap:anywhere; }
+@media (min-width:781px) {
+  .atlas-index { max-height:calc(100dvh - 340px); min-height:135px; overflow-y:auto; scrollbar-width:thin; }
+}
+@media (max-width:780px) {
+  .atlas-index { display:none; }
+  .lab-switch:not(.atlas-size) label:has(:checked)::after { bottom:-3px; }
+}
+
+/* The same preview and exports are used for networks and density maps. */
+.lab-kind .shiny-input-container { margin:0; }
+.lab-kind .shiny-options-group,.test-table-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.lab-reference[open] summary { margin-bottom:10px; }
+.lab-reference .btn { width:100%; margin-bottom:9px; }
+.lab-reference small,#visual_lab-reference_info { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.test-table-tools .shiny-input-container { margin:0; flex:1 1 190px; }
+.test-table-tools .selectize-control { margin:0; }
+
+/* Stability and comparison share one result view and a compact method list. */
+#network_compare-graph_method .shiny-options-group,
+#network_compare-matrix_method .shiny-options-group {
+  display:grid; grid-template-columns:1fr 1fr; gap:6px;
+}
+#network_compare-graph_method .radio-inline,
+#network_compare-matrix_method .radio-inline { margin:0; }
+#network_compare-comparison_example,.test-example { margin-bottom:12px; }
+.test-example,.test-view-options { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.test-example .shiny-text-output,.test-view-options small { font-size:12px; color:var(--muted); }
+.test-result .section-head { flex-wrap:wrap; gap:8px; }
+.test-result .card-header .shiny-text-output { flex:1 1 210px; overflow-wrap:anywhere; }
+.test-result .card-header .btn { padding:5px 10px; font-size:13px; }
+.test-result .card-body > .shiny-text-output { color:var(--muted); line-height:1.7; }
+.test-result .shiny-plot-output { background:white; border-radius:8px; }
+.wb-body .test-view-options .shiny-input-container { width:155px; margin:0; }
+.test-view-options .form-group { margin-bottom:0; }
+.test-run { padding:10px 0; background:var(--paper); }
+#page_network_stability .test-run { position:sticky; top:0; z-index:2; }
+#page_network_stability .test-example { margin-bottom:0; }
+#page_network_stability .sidebar-content { gap:10px; }
+#page_network_stability .test-example .btn { width:auto; }
+.test-result .card-header .btn { white-space:nowrap; }
+.wb-body .test-result .test-table-tools .shiny-input-container { width:auto; min-width:0; }
+.wb-body .test-result .card-header .section-head { width:100%; }
+@media (min-width: 901px) {
+  .wb-rail nav a { height:clamp(30px,4.3vh - 5px,44px); }
+}

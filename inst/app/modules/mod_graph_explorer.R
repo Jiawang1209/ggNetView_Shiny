@@ -163,9 +163,12 @@ mod_graph_explorer_ui <- function(id) {
           shiny::selectizeInput(ns("module"), "选择模块（可多选）", choices = character(), multiple = TRUE),
           shiny::actionButton(ns("register_module_subgraph"), "提取模块子图", class = "btn-primary w-100"),
           shiny::div(class = "wb-pair",
-            shiny::selectInput(ns("full_layout"), "全图布局", c("gephi", "fr", "kk", "circle", "nicely")),
+            shiny::selectInput(ns("full_layout"), "全图布局", c("gephi", "forceatlas2", position_layouts, "fr", "kk", "circle", "pack", "nicely")),
             shiny::selectInput(ns("sub_layout"), "放大区域布局",
-                               c("保持原坐标" = "same", "gephi", "fr", "kk", "circle", "nicely"))),
+                               c("保持原坐标" = "same", "gephi", "forceatlas2", position_layouts, "fr", "kk", "circle", "pack", "nicely"))),
+          network_layout_controls(ns, "full_layout", "full_"),
+          shiny::conditionalPanel("input.sub_layout !== 'same'", ns = ns,
+            network_layout_controls(ns, "sub_layout", "sub_")),
           shiny::checkboxInput(ns("show_stats"), "显示节点与边统计", TRUE),
           shiny::checkboxInput(ns("outline"), "绘制模块轮廓", FALSE),
           shiny::actionButton(ns("render_magnified"), "绘制局部放大图", class = "w-100")
@@ -259,7 +262,17 @@ mod_graph_explorer_server <- function(id, registry) {
       if (!is.null(sample_record())) status("")
       sample_record(NULL)
     }, priority = 60)
-    shiny::observeEvent(list(input$module, input$full_layout, input$sub_layout, input$show_stats, input$outline), {
+    zoom_params <- shiny::reactive({
+      full <- input$full_layout %||% "gephi"
+      sub <- input$sub_layout %||% "same"
+      outline <- list(module_outline = isTRUE(input$outline))
+      list(full_layout = full, sub_layout = sub, sub_title = "Subgraph", show_stats = isTRUE(input$show_stats),
+           full_args = c(outline, if (full %in% position_layouts) list(layout_module = position_mode(input, full, "full_")),
+                         network_layout_params(input, full, "full_")),
+           sub_args = if (sub == "same") outline else c(outline, if (sub %in% position_layouts) list(layout_module = position_mode(input, sub, "sub_")),
+                         network_layout_params(input, sub, "sub_")))
+    })
+    shiny::observeEvent(list(input$module, try(zoom_params(), silent = TRUE)), {
       if (!is.null(magnified_plot())) status("")
       magnified_plot(NULL)
     }, priority = 60)
@@ -346,9 +359,8 @@ mod_graph_explorer_server <- function(id, registry) {
       item <- shiny::req(selected_graph())
       magnified_plot(NULL)
       if (!length(input$module)) return(notify("请至少选择一个模块。", type = "warning"))
-      params <- list(full_layout = input$full_layout %||% "gephi", sub_layout = input$sub_layout %||% "same",
-                     sub_title = "Subgraph", show_stats = isTRUE(input$show_stats), full_args = list(module_outline = isTRUE(input$outline)),
-                     sub_args = list(module_outline = isTRUE(input$outline)))
+      params <- tryCatch(zoom_params(), error = identity)
+      if (inherits(params, "error")) return(notify(conditionMessage(params), type = "error"))
       result <- with_task_feedback(session, "局部放大图", session$ns("render_magnified"),
         safe_magnified_subgraph(normalize_graph_modularity_factor(coerce_tbl_graph(item$data)),
                                 select_module = input$module, params = params))
@@ -453,7 +465,7 @@ mod_graph_explorer_server <- function(id, registry) {
         chart <- patchwork::wrap_plots(chart[[1]] + compact, chart[[3]] + compact, ncol = 1)
       }
       chart
-    })
+    }, execOnResize = TRUE)
     output$status <- shiny::renderText(status())
   })
 }

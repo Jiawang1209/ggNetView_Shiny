@@ -2,15 +2,21 @@ mod_network_compare_ui <- function(id) {
   ns <- shiny::NS(id)
   compare <- function(...) shiny::conditionalPanel("input.task === 'compare'", ..., ns = ns)
   grouped <- function(...) shiny::conditionalPanel("input.task === 'grouped'", ..., ns = ns)
+  testing <- "(input.task === 'compare' ? input.graph_method : input.matrix_method) !== 'plot'"
+  plotting <- paste0("!(", testing, ")")
   bslib::layout_sidebar(
     fill = FALSE, fillable = FALSE,
     sidebar = bslib::sidebar(
       open = "always", width = 320, title = "比较设置",
       shiny::radioButtons(ns("task"), "数据来源", inline = TRUE,
-                          choices = c("已有网络" = "compare", "按样本分组" = "grouped")),
+                          choices = c("已有网络" = "compare", "特征矩阵" = "grouped")),
+      shiny::actionButton(ns("comparison_example"), "载入比较示例", class = "wb-secondary"),
       compare(
+        shiny::radioButtons(ns("graph_method"), inline = TRUE, "分析任务", c("多网络连线图" = "plot",
+          network_test_choices(c("overlap", "rewiring", "preservation", "roles")))),
         shiny::selectizeInput(ns("compare_graph_ids"), "选择网络（至少两个）",
                               choices = character(), multiple = TRUE),
+        shiny::conditionalPanel(plotting, ns = ns,
         shiny::selectInput(ns("link_level"), "跨网络连线", c(
           "共享节点与匹配模块" = "Module&Node", "仅匹配模块" = "Module",
           "仅共享节点" = "Node", "匹配模块及其共享节点" = "NodeinModule",
@@ -21,18 +27,31 @@ mod_network_compare_ui <- function(id) {
                              c("原始 P < 0.05" = "pvalue", "BH 校正 FDR < 0.05" = "FDR"))),
         shiny::selectInput(ns("compare_layout"), "网络间布局", comparison_group_layout_choices(),
                            selected = "row"),
-        shiny::checkboxInput(ns("include_topology"), "同时计算静态拓扑（不做模拟）", FALSE)
+        shiny::checkboxInput(ns("include_topology"), "同时计算静态拓扑（不做模拟）", FALSE))
       ),
       grouped(
+        shiny::radioButtons(ns("matrix_method"), inline = TRUE, "分析任务", c("按样本分组构网" = "plot",
+          network_test_choices(c("differential", "topology_diff")))),
         shiny::selectInput(ns("multi_matrix_id"), "特征矩阵", choices = character()),
-        shiny::selectInput(ns("multi_group_id"), "样本分组表", c("自动分组（演示）" = "")),
+        shiny::selectInput(ns("multi_group_id"), "样本分组表", c("未选择" = "")),
+        shiny::conditionalPanel(plotting, ns = ns,
         shiny::conditionalPanel("!input.multi_group_id", ns = ns,
           shiny::selectInput(ns("multi_split"), "演示分组", c("按前后两半" = "halves", "按奇偶列" = "alternating")),
           shiny::helpText("正式分析请使用包含 Sample 和 Group 列的分组表。")),
-        shiny::selectInput(ns("multi_method"), "推断方法", c("cor", "WGCNA", "SPARCC", "SpiecEasi"))
+        shiny::selectInput(ns("multi_method"), "推断方法", c("cor", "WGCNA", "SPARCC", "SpiecEasi")))
       ),
-      shiny::selectInput(ns("single_layout"), "单个网络布局",
-                         c("fr", "circle", "gephi", "kk", "nicely", "grid", "petal", "star", "diamond", "square")),
+      shiny::conditionalPanel(testing, ns = ns, comparison_tests_ui(ns)),
+      shiny::conditionalPanel(plotting, ns = ns,
+      shiny::conditionalPanel("!input.common_positions", ns = ns,
+        shiny::selectInput(ns("single_layout"), "单个网络布局",
+                         c("fr", "forceatlas2", position_layouts, "circle", "gephi", "pack", "kk", "fr1", "fr2", "stress",
+                           "WGCNA", "nicely", "grid", "petal", "star", "diamond", "square"))),
+      shiny::checkboxInput(ns("common_positions"), "按同一张坐标表对齐", FALSE),
+        shiny::conditionalPanel("input.common_positions", ns = ns,
+          shiny::fileInput(ns("reference_file"), "节点坐标 CSV（name、x、y）", accept = ".csv"),
+          shiny::tags$small("可在网络绘图页导出。需覆盖所有网络的节点名，沿用各自的边和属性。")),
+      shiny::conditionalPanel("!input.common_positions", ns = ns,
+        network_layout_controls(ns, "single_layout")),
       compare(shiny::actionButton(ns("run_compare"), "比较网络", class = "btn-primary w-100")),
       grouped(shiny::actionButton(ns("run_multi_group"), "绘制分组网络", class = "btn-primary w-100")),
       grouped(
@@ -72,8 +91,9 @@ mod_network_compare_ui <- function(id) {
       ),
       bslib::accordion(open = FALSE,
         bslib::accordion_panel("布局与复现",
-          shiny::selectInput(ns("layout_module"), "模块排列",
-                             c("相邻" = "adjacent", "随机" = "random", "排序" = "order")),
+          shiny::conditionalPanel("!input.common_positions && !/forceatlas2|multipartite_linear|circular_modules_centered|core_periphery/.test(input.single_layout)", ns = ns,
+            shiny::selectInput(ns("layout_module"), "模块排列",
+                               c("相邻" = "adjacent", "随机" = "random", "排序" = "order"))),
           shiny::checkboxInput(ns("scale_groups"), "统一网络尺寸", TRUE),
           shiny::selectInput(ns("compare_orientation"), "朝向",
                              c("上" = "up", "下" = "down", "左" = "left", "右" = "right")),
@@ -91,8 +111,10 @@ mod_network_compare_ui <- function(id) {
           shiny::numericInput(ns("seed"), "随机种子", 1115, min = 0, step = 1)
         )
       ),
-      shiny::textOutput(ns("status"))
+      shiny::textOutput(ns("status")))
     ),
+    shiny::conditionalPanel(testing, ns = ns, network_test_output(ns)),
+    shiny::conditionalPanel(plotting, ns = ns,
     shiny::conditionalPanel("!output.result_ready", ns = ns,
       compare(ui_empty_state("diagram-3", "比较网络之间的对应关系",
         "选择至少两个网络，查看共享节点、模块重叠检验和静态拓扑。", workbench_link("Graph Builder", "构建网络"))),
@@ -115,7 +137,7 @@ mod_network_compare_ui <- function(id) {
           DT::DTOutput(ns("report_presets"))),
         footer = workbench_link("Export", "导出图形与结果")
       )
-    )
+    ))
   )
 }
 

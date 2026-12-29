@@ -197,6 +197,7 @@ mod_perturbation_ui <- function(id) {
   ns <- shiny::NS(id)
   pair <- function(...) shiny::div(class = "topology-control-grid", ...)
   many <- function(key, label) shiny::selectizeInput(ns(key), label, choices = character(), multiple = TRUE)
+  testing <- "input.mode == 'attack' && ['group','robustness'].includes(input.strategy)"
   bslib::layout_sidebar(
     sidebar = bslib::sidebar(
       title = "虚拟扰动", width = 330, open = list(desktop = "open", mobile = "always"),
@@ -206,22 +207,29 @@ mod_perturbation_ui <- function(id) {
           "节点移除", value = "attack",
           shiny::selectInput(ns("attack_graph_id"), "网络对象", choices = character()),
           shiny::selectInput(ns("strategy"), "移除策略",
-            c("随机移除" = "random", "按中心性排序" = "targeted", "移除模块" = "module", "指定节点" = "manual")),
+            c("随机移除" = "random", "按中心性排序" = "targeted", "移除模块" = "module", "指定节点" = "manual",
+              network_test_choices(c("group", "robustness")))),
           shiny::conditionalPanel("input.strategy === 'targeted'", ns = ns,
             shiny::selectInput(ns("centrality"), "中心性指标",
               choices = c("degree", "strength", "betweenness", "closeness", "eigenvector", "ivi")),
-            shiny::checkboxInput(ns("decreasing"), "优先移除中心性高的节点", TRUE)),
-          shiny::conditionalPanel("input.strategy === 'module'", ns = ns,
+            shiny::checkboxInput(ns("decreasing"), "优先移除中心性高的节点", TRUE),
+            shiny::checkboxInput(ns("adaptive"), "每移除一个节点后重新排序")),
+          shiny::conditionalPanel("input.strategy === 'module' || input.strategy === 'group'", ns = ns,
             shiny::selectInput(ns("module_col"), "分组属性", choices = character()),
-            many("target_modules", "移除的模块")),
-          shiny::conditionalPanel("input.strategy === 'manual'", ns = ns, many("target_nodes", "移除的节点")),
+            many("target_modules", "移除目标")),
+          shiny::conditionalPanel("input.strategy === 'manual' || (input.strategy === 'robustness' && !input.all_nodes)", ns = ns, many("target_nodes", "移除的节点")),
           shiny::conditionalPanel("input.strategy === 'random' || input.strategy === 'targeted'", ns = ns,
-            shiny::numericInput(ns("fraction_step"), "移除比例步长", 0.1, min = 0.01, max = 0.99, step = 0.01)),
+            shiny::numericInput(ns("fraction_step"), "移除比例步长", 0.1, min = 0.01, max = 0.99, step = 0.01),
+            shiny::checkboxInput(ns("estimate_critical"), "估计最大连通分量临界点"),
+            shiny::conditionalPanel("input.estimate_critical", ns = ns,
+              shiny::numericInput(ns("critical_threshold"), "基线剩余比例", .5, min = 0, max = 1, step = .05))),
           shiny::conditionalPanel("input.strategy === 'random'", ns = ns,
             pair(shiny::numericInput(ns("bootstrap"), "重复次数", 10, min = 1, step = 1),
                  shiny::numericInput(ns("seed"), "随机种子", 123, min = 0, step = 1)),
             shiny::helpText("默认用 10 次重复预览。步长越小、重复次数越多，耗时越长。")),
-          shiny::actionButton(ns("run_attack"), "模拟节点移除", class = "btn-primary w-100")
+          shiny::conditionalPanel(testing, ns = ns, removal_tests_ui(ns)),
+          shiny::conditionalPanel("!['group','robustness'].includes(input.strategy)", ns = ns,
+            shiny::actionButton(ns("run_attack"), "模拟节点移除", class = "btn-primary w-100"))
         ),
         bslib::accordion_panel(
           "节点影响传播", value = "influence",
@@ -249,10 +257,11 @@ mod_perturbation_ui <- function(id) {
         )
       ),
       shiny::uiOutput(ns("cost")),
-      shiny::textOutput(ns("status"))
+      shiny::conditionalPanel(paste0("!(", testing, ")"), ns = ns, shiny::textOutput(ns("status")))
     ),
     shiny::uiOutput(ns("placeholder")),
-    shiny::conditionalPanel("input.attack_graph_id || input.press_matrix_id", ns = ns,
+    shiny::conditionalPanel(testing, ns = ns, network_test_output(ns)),
+    shiny::conditionalPanel(paste0("(input.attack_graph_id || input.press_matrix_id) && !(", testing, ")"), ns = ns,
       bslib::navset_card_tab(
         id = ns("results"), full_screen = TRUE,
         bslib::nav_panel("移除曲线", value = "attack",
@@ -270,7 +279,11 @@ mod_perturbation_ui <- function(id) {
                        shiny::downloadButton(ns("download_curve"), "下载曲线 CSV")))),
         bslib::nav_panel("稳健性", value = "index",
           shiny::uiOutput(ns("index_insight")),
-          DT::DTOutput(ns("robustness_index")), DT::DTOutput(ns("curve_data"))),
+          DT::DTOutput(ns("robustness_index")),
+          shiny::conditionalPanel("output.has_critical", ns = ns,
+            shiny::tags$h4("临界点"), shiny::helpText("按已采样的移除比例估计。未达到阈值时请查看 status。"),
+            DT::DTOutput(ns("critical_points"))),
+          DT::DTOutput(ns("curve_data"))),
         bslib::nav_panel("节点影响", value = "influence",
           shiny::uiOutput(ns("influence_insight")),
           DT::DTOutput(ns("influence")),
@@ -293,7 +306,11 @@ mod_perturbation_ui <- function(id) {
 
 mod_perturbation_server <- function(id, registry) {
   shiny::moduleServer(id, function(input, output, session) {
+    network_test_server(input, output, session, registry, removal = TRUE)
     attack <- shiny::reactiveVal(NULL)
+    output$has_critical <- shiny::reactive(!is.null(attack()$critical))
+    shiny::outputOptions(output, "has_critical", suspendWhenHidden = FALSE)
+    output$critical_points <- DT::renderDT(dt_table(shiny::req(attack()$critical), digits = 4))
     attack_record <- shiny::reactiveVal(NULL)
     influence <- shiny::reactiveVal(NULL)
     press <- shiny::reactiveVal(NULL)
@@ -322,10 +339,10 @@ mod_perturbation_server <- function(id, registry) {
     shiny::observeEvent(list(input$strategy, input$attack_graph_id, input$module_col), {
       item <- analysis_item(registry, input$attack_graph_id)
       if (is.null(item)) return()
-      if (identical(input$strategy, "module")) {
+      if (isTRUE(input$strategy %in% c("module", "group"))) {
         choices_for("target_modules", perturbation_module_values(item$data, input$module_col %||% "Modularity"))
       }
-      if (identical(input$strategy, "manual")) choices_for("target_nodes", perturbation_node_names(item$data))
+      if (isTRUE(input$strategy %in% c("manual", "robustness"))) choices_for("target_nodes", perturbation_node_names(item$data))
     })
     shiny::observeEvent(input$influence_graph_id, {
       influence(NULL)
@@ -392,14 +409,19 @@ mod_perturbation_server <- function(id, registry) {
                      module_col = input$module_col %||% "Modularity",
                      decreasing = input$decreasing %||% TRUE, fraction_step = input$fraction_step %||% 0.1,
                      bootstrap = input$bootstrap %||% 10, seed = input$seed %||% 123, plot = FALSE)
+      if (strategy == "targeted") params$adaptive <- isTRUE(input$adaptive)
+      if (strategy %in% c("random","targeted") && isTRUE(input$estimate_critical))
+        params$critical_threshold <- input$critical_threshold
       result <- with_task_feedback(session, "节点移除", session$ns("run_attack"),
                                    safe_network_perturbation(item$data, params))
       if (!result$ok) return(analysis_error(status, result))
       label <- paste0("perturbation_", strategy)
       saved <- save(item, label, result$value$curve, "network_perturbation_curve", params)
       index <- save(item, paste0(label, "_robustness"), result$value$robustness_index, "network_perturbation_robustness", params)
+      critical_id <- if (!is.null(result$value$critical))
+        save(item, paste0(label, "_critical"), result$value$critical, "network_critical_point", params)$id
       attack_record(NULL)
-      attack(list(id = saved$id, index_id = index$id, source = item$id, curve = result$value$curve, index = result$value$robustness_index,
+      attack(list(critical_id = critical_id, critical = result$value$critical, id = saved$id, index_id = index$id, source = item$id, curve = result$value$curve, index = result$value$robustness_index,
                   network = item$name, n = igraph::vcount(item$data), directed = igraph::is_directed(item$data),
                   params = params))
       status(paste("已保存", saved$name))
@@ -472,11 +494,12 @@ mod_perturbation_server <- function(id, registry) {
       plots <- if (plot$ok) list("节点移除曲线" = plot$value) else list()
       tb <- curves()
       tables <- list("稳健性积分" = run$index, "当前曲线指标" = tb[tb$metric == metric, , drop = FALSE])
+      if (!is.null(run$critical)) tables[["临界点"]] <- run$critical
       if (is.null(previous)) {
         method <- paste0(perturb_strategy(run$params),
           if (run$params$strategy %in% c("random", "targeted")) paste0("，移除步长 ", insight_pct(run$params$fraction_step)),
           "，按最大连通分量占原网络节点数的比例做梯形积分。")
-        id <- analysis_record(registry, "attack", "节点移除", inputs, c(curve = run$id, robustness = run$index_id),
+        id <- analysis_record(registry, "attack", "节点移除", inputs, c(curve = run$id, robustness = run$index_id, critical = run$critical_id),
                               run$params, method, insights = insights, tables = tables, plots = plots, extras = extras)
       } else {
         id <- analysis_update(registry, previous$id, inputs = inputs, insights = insights,

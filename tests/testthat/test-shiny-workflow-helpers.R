@@ -1,3 +1,6 @@
+source(testthat::test_path("../../R/app_theme.R"))
+source(testthat::test_path("../../R/app_layout_controls.R"))
+source(testthat::test_path("../../R/app_analysis_exports.R"))
 source(test_path("../../R/app_validation.R"))
 source(test_path("../../R/app_registry.R"))
 source(test_path("../../inst/app/modules/mod_data_hub.R"))
@@ -148,7 +151,7 @@ source(test_path("../../inst/app/modules/mod_visual_lab.R"))
 source(test_path("../../inst/app/modules/mod_landing.R"))
 visual_fixture <- readRDS(test_path("../../inst/extdata/workbench_demo.rds"))$graph
 
-test_that("Visual Lab sends v0.3.0 native mappings, scales and scoped geometry", {
+test_that("Visual Lab sends v0.5.0 native mappings, scales and scoped geometry", {
   settings <- list(layout = "WGCNA", group_by = "Modularity", node_size = "Degree",
     layout_module = "adjacent", show_labels = TRUE, label_layout = "label_circle",
     label_wrap_width = 24, label_outer_pad = 0.6, bandwidth_scale = 1.2,
@@ -318,4 +321,39 @@ test_that("export center summarizes the selected object and formats", {
 
   empty_summary <- export_object_summary(NULL)
   expect_equal(nrow(empty_summary), 0L)
+})
+
+test_that("ForceAtlas2 arguments are scoped and can be rerun with fixed or automatic spacing", {
+  s <- list(layout = "forceatlas2", module_strength = 0.25, iterations = 60,
+    gravity = 0.125, scaling_ratio = 3, linlog = TRUE, strong_gravity = TRUE,
+    prevent_overlap = TRUE, overlap_padding = 0.25, overlap_mode = "fixed", overlap_span_mm = 175)
+  params <- visual_lab_params(s, visual_fixture)
+  keys <- setdiff(names(s), "overlap_mode")
+  expect_equal(params[keys], s[keys])
+  expect_identical(eval(parse(text = visual_lab_code(params))[[2]]), Filter(Negate(is.null), params))
+  expect_true(all(names(params) %in% names(formals(ggNetView::ggNetView))))
+  s$overlap_mode <- "auto"
+  expect_null(visual_lab_params(s, visual_fixture)$overlap_span_mm)
+  s$prevent_overlap <- FALSE
+  s$gravity <- NA_real_
+  for (layout in c("fr", "fr1", "fr2", "kk", "stress", "WGCNA", "gephi", "circle", "pack")) {
+    s$layout <- layout
+    p <- visual_lab_params(s, visual_fixture)
+    expect_false(any(c("gravity", "strong_gravity", "linlog", "scaling_ratio",
+                       "overlap_padding", "overlap_span_mm") %in% names(p)))
+    expect_equal(p$iterations, if (layout %in% c("fr", "fr1", "fr2", "kk", "stress", "WGCNA")) 60L)
+    expect_equal(p$module_strength, 0.25)
+  }
+  expect_equal(network_layout_params(s, "fr", pie = TRUE), list())
+  expect_error(network_layout_params(s, "forceatlas2", pie = TRUE), "饼图")
+  expect_null(network_layout_params(list(iterations = NA_real_), "fr")$iterations)
+  expect_error(network_layout_params(list(iterations = 1.25), "kk"), "正整数")
+  expect_error(network_layout_params(list(module_strength = -0.1), "gephi"), "模块吸引")
+  expect_error(network_layout_params(list(gravity = NA_real_), "forceatlas2"), "重力")
+  expect_error(network_layout_params(list(scaling_ratio = 0), "forceatlas2"), "斥力")
+  expect_error(network_layout_params(list(prevent_overlap = TRUE, overlap_padding = -1), "circle"), "净距")
+  expect_error(network_layout_params(list(prevent_overlap = TRUE, overlap_mode = "fixed",
+                                          overlap_span_mm = 0), "circle"), "长轴")
+  expect_identical(network_layout_params(list(full_iterations = 12, sub_iterations = 40),
+                                         "forceatlas2", "sub_")$iterations, 40L)
 })

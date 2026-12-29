@@ -6,6 +6,7 @@ report_category <- function(kind) {
     graph_info = , module_graph = , edit_graph = , magnify = , sample_graph = "模块与样本子图",
     topology = , sample_topology = , centrality = , ivi = , zipi = "拓扑与节点角色",
     attack = , influence = , press = "扰动与响应",
+    network_test = "网络对照与检验",
     grouped = "分组构网",
     standard = , adaptive = , module = , triple = "环境关联",
     mantel = "距离检验",
@@ -20,7 +21,7 @@ report_step_title <- function(r) {
     mantel = switch(as.character(p$mantel_scope %||% ""),
       blocks = "分块 Mantel 检验", partial = "分块偏 Mantel 检验",
       if (identical(p$mantel_kind, "block_vs_col")) "整体与单项变量的 Mantel 检验" else "逐列 Mantel 检验"),
-    plot = paste("网络绘图", p$layout),
+    plot = paste(if (is.null(p$grid_size)) "网络绘图" else "节点密度图", p[["layout"]] %||% "共用坐标"),
     standard = "特征与环境变量的关联", adaptive = "分块环境关联热图",
     module = "模块与环境变量的关联", triple = "网络与环境三联图",
     r$title)
@@ -38,7 +39,7 @@ report_chapters <- function(runs) {
   priorities <- c("build", "rebuilt", "rmt", "rmt_build", "plot", "compare",
                   "graph_info", "module_graph", "magnify", "edit_graph", "sample_graph",
                   "topology", "sample_topology", "centrality", "ivi", "zipi",
-                  "attack", "influence", "press", "grouped", "standard", "adaptive",
+                  "attack", "influence", "press", "network_test", "grouped", "standard", "adaptive",
                   "module", "triple", "mantel", "gallery")
   kinds <- vapply(runs, `[[`, "", "kind")
   # Reserve plots for their source before sorting topics. In particular a

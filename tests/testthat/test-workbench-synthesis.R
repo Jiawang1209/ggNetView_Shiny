@@ -27,8 +27,8 @@ synthesis_case <- function(directed = FALSE) {
        report = function() e$report_synthesis(snapshot()))
 }
 
-test_that("real v0.3.0 scores from a disconnected signed graph retain their roles and signs", {
-  skip_if_not_installed("ggNetView", "0.3.0")
+test_that("real v0.5.0 scores from a disconnected signed graph retain their roles and signs", {
+  skip_if_not_installed("ggNetView", "0.5.0")
   s <- synthesis_case()
   g <- tidygraph::as_tbl_graph(s$graph)
   measures <- c("Betweenness", "PageRank")

@@ -12,7 +12,7 @@ report_settings <- function(run) {
   p <- run$params
   keep <- switch(run$kind,
     build = , rmt_build = names(p),
-    plot = c("layout", "group_by", "node_size", "seed"),
+    plot = c("layout", "group_by", "node_size", "weight", "grid_size", "bandwidth", "seed"),
     rmt = c("nr_thresholds", "min.mat.dim", "unfold.method", "seed"),
     edit_graph = c("modules", "new_name", "column"),
     magnify = c("select_module", "full_layout", "sub_layout"),
@@ -23,8 +23,13 @@ report_settings <- function(run) {
     standard = , adaptive = c("spec_collapse", "drop_nonsig"),
     module = c("module_index", "abundance_type"),
     triple = "feature_count", mantel = "seed",
-    centrality = , ivi = , zipi = , influence = , press = , attack = character(),
+    attack = c("adaptive", "critical_threshold"),
+    centrality = , ivi = , zipi = , influence = , press = character(),
     names(p))
+  if (run$kind %in% c("plot", "compare", "grouped", "module")) {
+    keep <- c(keep, "layout", "layout_reference", report_layout_fields(p))
+  }
+  if (run$kind == "magnify") keep <- c(keep, "full_args", "sub_args")
   run$params <- p[intersect(keep, names(p))]
   run$extras <- list()
   report_parameters(run)

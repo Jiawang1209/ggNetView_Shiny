@@ -358,7 +358,7 @@ mod_export_center_server <- function(id, registry) {
       item <- selected_item()
       shiny::req(is_plot_item(item))
       item$data
-    })
+    }, execOnResize = TRUE)
     output$table <- DT::renderDT({
       data <- selected_item()$data
       shiny::req(is.matrix(data) || is.data.frame(data))

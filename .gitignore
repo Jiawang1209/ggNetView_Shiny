@@ -13,3 +13,5 @@ tests/_smoke_coverage/
 
 .superpowers/
 .omc/
+
+.workbench-library/

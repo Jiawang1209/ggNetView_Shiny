@@ -74,3 +74,19 @@ test_that("Word, graph_obj and self-contained replay have native data and no unr
     unlink(c(folder, archive), recursive = TRUE)
   }))
 })
+
+test_that("both report formats include the active spacing mode and force parameters", {
+  with(report_app, {
+    run <- list(kind = "plot", params = list(layout = "forceatlas2", iterations = 800L, gravity = 0.125,
+      strong_gravity = TRUE, module_strength = 0.25, prevent_overlap = TRUE, overlap_padding = 0.25))
+    for (describe_settings in list(report_settings, report_parameters)) {
+      expect_match(describe_settings(run), "迭代次数 = 800")
+      expect_match(describe_settings(run), "模块吸引强度 = 0.25")
+      expect_match(describe_settings(run), "节点避让 = 自动")
+      fixed <- run
+      fixed$params$overlap_span_mm <- 155
+      expect_match(describe_settings(fixed), "固定长轴（mm） = 155")
+      expect_false(grepl("节点避让 = 自动", describe_settings(fixed)))
+    }
+  })
+})

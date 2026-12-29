@@ -95,6 +95,7 @@ safe_network_perturbation <- function(graph, params = list()) {
       target = target,
       module_col = params$module_col %||% "Modularity",
       fractions = fractions,
+      adaptive = strategy == "targeted" && isTRUE(params$adaptive),
       decreasing = isTRUE(params$decreasing %||% TRUE),
       bootstrap = bootstrap,
       seed = seed,
@@ -107,7 +108,12 @@ safe_network_perturbation <- function(graph, params = list()) {
   }
 
   value <- result$value
+  critical <- if (!is.null(params$critical_threshold)) safe_call(
+    ggNetView::get_network_critical_point(value, threshold = params$critical_threshold, method = "all"),
+    "临界点计算失败，请检查基线剩余比例。")
+  if (!is.null(critical) && !critical$ok) return(critical)
   app_success(list(
+    critical = critical$value,
     curve = as.data.frame(value$curve, check.names = FALSE),
     robustness_index = as.data.frame(value$robustness_index, check.names = FALSE),
     plot = value$plot

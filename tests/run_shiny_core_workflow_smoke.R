@@ -19,8 +19,8 @@ source_repo_file <- function(...) {
   sys.source(path, envir = globalenv())
 }
 
-.ggnetview_backend <- asNamespace("ggNetView")
-stopifnot(getNamespaceVersion(.ggnetview_backend) == "0.3.0")
+source("tools/workbench_backend.R")
+.ggnetview_backend <- workbench_backend()
 
 assert_app_ok <- function(result, step) {
   if (isTRUE(result$ok)) {

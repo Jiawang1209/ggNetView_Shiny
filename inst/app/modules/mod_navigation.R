@@ -3,17 +3,17 @@
 workbench_pages <- data.frame(
   key = c("Introduction", "Gallery", "Data Hub", "Graph Builder", "RMT Builder",
           "Visual Lab", "Graph Explorer", "Topology", "Zi-Pi", "Perturbation",
-          "Network Compare", "Environment Links", "Export", "Manual"),
+          "Network Stability", "Network Compare", "Environment Links", "Export", "Manual"),
   id = c("landing", "gallery", "data_hub", "graph_builder", "rmt_builder",
          "visual_lab", "graph_explorer", "topology_results", "zipi_results", "perturbation",
-         "network_compare", "environment_links", "export_center", "manual"),
-  group = rep(c("工作空间", "数据与构网", "可视化与分析", "比较与关联", "输出与帮助"), c(2, 3, 5, 2, 2)),
+         "network_stability", "network_compare", "environment_links", "export_center", "manual"),
+  group = rep(c("工作空间", "数据与构网", "可视化与分析", "比较与关联", "输出与帮助"), c(2, 3, 5, 3, 2)),
   title = c("网络工作台", "示例库", "数据管理", "网络构建", "RMT 阈值",
             "网络绘图", "子图与模块", "拓扑分析", "Zi-Pi 角色", "扰动分析",
-            "多网络比较", "环境关联", "结果导出", "使用手册"),
+            "网络稳定性", "网络比较", "环境关联", "结果导出", "使用手册"),
   icon = c("grid", "collection", "database", "diagram-3", "graph-up-arrow",
            "palette", "bounding-box-circles", "bar-chart", "bullseye", "activity",
-           "intersect", "grid-3x3-gap", "box-arrow-down", "book"),
+           "graph-up", "intersect", "grid-3x3-gap", "box-arrow-down", "book"),
   stringsAsFactors = FALSE
 )
 

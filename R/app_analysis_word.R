@@ -6,12 +6,37 @@ report_text <- function(x) {
   gsub("[[:cntrl:]]+", " ", x)
 }
 
+report_layout_fields <- function(p) {
+  c("node_order", "center_module", "core_by", "iterations", "gravity", "scaling_ratio",
+    if (isTRUE(p$linlog)) "linlog", if (isTRUE(p$strong_gravity)) "strong_gravity",
+    if (isTRUE(p$module_strength > 0)) "module_strength",
+    if (isTRUE(p$shrink != 1)) "shrink", if (isTRUE(p$node_jitter)) "node_jitter_sd",
+    if (isTRUE(p$prevent_overlap)) c("prevent_overlap", "overlap_padding", "overlap_span_mm"))
+}
+
 report_parameters <- function(run) {
   params <- Filter(function(x) length(x) > 0L, run$params)
+  if (run$kind == "network_test") {
+    params <- Filter(function(x) length(x) > 0L, c(params$options, params$display))
+  }
+  if (is.data.frame(params$layout_reference)) {
+    params$layout <- paste0("共用坐标（", nrow(params$layout_reference), " 个参考节点）")
+    params$layout_reference <- NULL
+  }
   if (run$kind == "plot") {
     params <- c(params[intersect(c("layout", "layout_module", "group_by", "node_fill", "node_size",
-      "node_size_range", "show_edges", "edge_color", "edge_width", "node_label", "seed"), names(params))],
+      "node_size_range", "node_label_size", "node_label_check_overlap", "module_label_layout",
+      "weight", "bandwidth", "grid_size", "show_edges", "edge_color", "edge_width", "node_label", "seed",
+      report_layout_fields(params)), names(params))],
       run$extras[intersect(c("width", "height", "dpi"), names(run$extras))])
+  }
+  # A zoom can use two different engines. Keep the two sets distinct.
+  if (run$kind == "magnify") {
+    for (key in c("full_args", "sub_args")) {
+      opts <- params[[key]]
+      keep <- intersect(c(report_layout_fields(opts), if (isTRUE(opts$module_outline)) "module_outline"), names(opts))
+      params[[key]] <- if (length(keep)) opts[keep]
+    }
   }
   if (!length(params)) return(NULL)
   fields <- c(score_col = "评分字段", score_threshold = "评分下限", directed = "有向图",
@@ -28,6 +53,23 @@ report_parameters <- function(run) {
     seed = "随机种子", top_modules = "保留模块数上限", bootstrap = "重复次数",
     parallel_api = "并行接口", parallel = "并行计算", n_workers = "进程数",
     module_col = "模块字段", zi_threshold = "Zi 阈值", pi_threshold = "Pi 阈值",
+    adaptive = "逐次重排", critical_threshold = "临界点基线比例", paired = "配对",
+    block = "置换区组", permutations = "置换次数", groups = "样本组", comparisons = "比较对",
+    fraction = "重采样比例", replace = "有放回", conf.level = "置信水平", topology = "包含拓扑分析",
+    topology.bootstrap = "移除模拟次数", topology.proc = "拓扑校正", topology.p.threshold = "拓扑 P 阈值",
+    null_model = "随机对照", match_bins = "丰度分层数", abundance_col = "丰度字段",
+    keep_isolates = "保留孤立节点", return_graph = "保留剩余图", target = "移除目标",
+    update_centrality = "更新度数与强度", recompute_modules = "重新划分模块", strategy = "策略",
+    metric = "图示指标", top_n = "图示数量", type = "图示类型", hub_col = "枢纽节点字段",
+    exclude = "排除类别", reference = "参照网络序号", min_overlap = "最小保留比例", min_shared = "最少共享节点",
+    include_others = "包括 Others", role_col = "角色字段", alpha = "显著性阈值",
+    node_order = "列内排序", center_module = "中心分组", core_by = "核心评分", keep_stats = "保留统计量",
+    weight = "节点权重", bandwidth = "密度带宽", grid_size = "每轴网格数",
+    node_label_size = "节点字号", node_label_check_overlap = "隐藏重叠文字", module_label_layout = "模块标签位置",
+    iterations = "迭代次数", gravity = "重力", scaling_ratio = "斥力系数", linlog = "LinLog",
+    strong_gravity = "强重力", module_strength = "模块吸引强度", shrink = "组内缩放",
+    node_jitter_sd = "抖动标准差", prevent_overlap = "节点避让", overlap_padding = "节点净距（mm）",
+    overlap_span_mm = "固定长轴（mm）", full_args = "全图参数", sub_args = "放大区域参数",
     layout = "布局", layout_module = "模块布局", group_by = "分组", node_fill = "节点填色",
     node_size = "节点大小", node_size_range = "大小范围", show_edges = "显示边", edge_color = "边颜色",
     edge_width = "边宽", node_label = "节点标签", width = "宽度（英寸）", height = "高度（英寸）",
@@ -43,6 +85,8 @@ report_parameters <- function(run) {
     if (is.numeric(v) && length(v) == 1L && is.finite(v)) value <- insight_num(v, 6L)
     if (identical(v, TRUE)) value <- "是"
     if (identical(v, FALSE)) value <- "否"
+    if (identical(names(params)[i], "prevent_overlap") && isTRUE(v) && is.null(params$overlap_span_mm))
+      value <- "自动"
     paste(key, "=", value)
   }, "")
   paste0(if (run$kind == "plot") "主要绘图参数　" else "参数　", paste(values, collapse = "　"))

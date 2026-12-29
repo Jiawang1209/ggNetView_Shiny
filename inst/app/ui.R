@@ -1,4 +1,4 @@
-# Use the small web assets shipped with ggNetView 0.3.0 in pkgdown/favicon.
+# Use the small web assets shipped with ggNetView in pkgdown/favicon.
 workbench_logo <- function(size) {
   tags$img(class = "wb-logo", src = "ggnetview-logo-192.png", alt = "", width = size, height = size)
 }
@@ -32,10 +32,10 @@ workbench_panel <- function(key, id) {
 ui <- bslib::page(
   title = "ggNetView · 网络分析工作台", lang = "zh-CN", theme = app_bs_theme(),
   tags$head(
-    tags$link(rel = "stylesheet", type = "text/css", href = "styles.css?v=39"),
+    tags$link(rel = "stylesheet", type = "text/css", href = "styles.css?v=51"),
     tags$link(rel = "icon", type = "image/png", sizes = "96x96", href = "ggnetview-icon-96.png"),
     tags$link(rel = "apple-touch-icon", href = "ggnetview-logo-192.png"),
-    tags$script(src = "workbench.js?v=38", defer = NA)
+    tags$script(src = "workbench.js?v=50", defer = NA)
   ),
   app_task_feedback_script(),
   workbench_nav(workbench_pages),

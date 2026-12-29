@@ -1,6 +1,6 @@
 subgraph_env <- new.env(parent = globalenv())
 subgraph_env$.ggnetview_backend <- asNamespace("ggNetView")
-for (file in c("validation", "adapters", "registry", "ui_helpers", "task_feedback", "graph_inspect", "perturbation_adapters")) {
+for (file in c("validation", "adapters", "registry", "ui_helpers", "layout_controls", "task_feedback", "graph_inspect", "perturbation_adapters")) {
   sys.source(testthat::test_path("../../R", paste0("app_", file, ".R")), envir = subgraph_env)
 }
 for (file in c("data_hub", "graph_explorer")) {
@@ -137,4 +137,26 @@ test_that("saved graph information, edits, subgraphs and magnified plots replay 
       expect_equal(value$data, expected$data)
     } else expect_equal(value, expected)
   }
+})
+
+test_that("magnification tracks independent layout controls and discards hidden options", {
+  x <- subgraph_case()
+  shiny::testServer(subgraph_env$mod_graph_explorer_server, args = list(registry = x$registry), {
+    session$setInputs(graph_id = x$item$id, module = c("A", "C"),
+                      full_layout = "forceatlas2", full_iterations = 65, full_module_strength = 0.3,
+                      full_prevent_overlap = TRUE, sub_layout = "fr", sub_iterations = 45,
+                      sub_linlog = TRUE, sub_prevent_overlap = TRUE, sub_overlap_mode = "fixed",
+                      sub_overlap_span_mm = 100, render_magnified = 1)
+    expect_s3_class(magnified_plot(), "patchwork")
+    params <- registry$runs[[1]]$params
+    expect_equal(params$full_args$iterations, 65)
+    expect_equal(params$full_args$module_strength, 0.3)
+    expect_equal(params$sub_args$iterations, 45)
+    expect_null(params$sub_args$linlog)
+    expect_equal(params$sub_args$overlap_span_mm, 100)
+    session$setInputs(full_iterations = 66)
+    expect_null(magnified_plot())
+    session$setInputs(sub_layout = "same")
+    expect_named(zoom_params()$sub_args, "module_outline")
+  })
 })

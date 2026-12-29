@@ -116,8 +116,8 @@ centrality_measures <- function() {
 
 # The v0.3.0 API already returns one row per metric. Keep the stored data and
 # download untouched, including the package's historical field spellings.
-topology_reading_table <- function(tb, bootstrap, matrix_attached) {
-  guide <- list(
+topology_metric_guide <- function() {
+  list(
     Node = c("节点数", "网络中的节点总数"),
     Edge = c("边数", "网络中的连接总数"),
     Degree = c("平均度", "各节点度的均值，有向图计入入度和出度"),
@@ -143,6 +143,10 @@ topology_reading_table <- function(tb, bootstrap, matrix_attached) {
     Vulenrability = c("脆弱性", "逐一移除单个节点后，网络效率相对降幅的最大值"),
     Stability = c("稳定性", "加权与非加权稳健性的算术平均值")
   )
+}
+
+topology_reading_table <- function(tb, bootstrap, matrix_attached) {
+  guide <- topology_metric_guide()
   keys <- as.character(tb$Topology)
   labels <- vapply(keys, function(key) (guide[[key]] %||% c(key, ""))[[1]], "")
   meanings <- vapply(keys, function(key) (guide[[key]] %||% c(key, ""))[[2]], "")

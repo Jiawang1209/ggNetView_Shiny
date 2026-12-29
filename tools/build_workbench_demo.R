@@ -1,6 +1,7 @@
-# Regenerate from the installed ggNetView 0.3.0 data and layout engines.
+# Regenerate from the installed ggNetView 0.5.0 data and layout engines.
 # Run from the repository root with Rscript --vanilla tools/build_workbench_demo.R
-stopifnot(getNamespaceVersion("ggNetView") == "0.3.0")
+source("tools/workbench_backend.R")
+invisible(workbench_backend())
 data(otu_tab, package = "ggNetView")
 data(tax_tab, package = "ggNetView")
 mat <- otu_tab[head(order(rowSums(otu_tab), decreasing = TRUE), 650), ]
@@ -15,18 +16,12 @@ for (field in igraph::vertex_attr_names(graph)) {
   values <- igraph::vertex_attr(graph, field)
   if (is.factor(values)) graph <- igraph::set_vertex_attr(graph, field, value = droplevels(values))
 }
-layouts <- c("fr", "circlepack", "circular_modules_gephi_layout", "WGCNA",
-             "star", "petal", "circle_outline", "heart_centered", "multirings", "gephi")
-xy <- lapply(setNames(layouts, layouts), function(layout) {
-  result <- ggNetView::ggNetView(graph, layout = layout, layout_module = "order",
-                                  seed = 1115L, return_layout = TRUE)
-  df <- result$layout_data$graph_ly_final
-  idx <- match(igraph::V(graph)$name, df$name)
-  stopifnot(!anyNA(idx), !anyDuplicated(idx))
-  positions <- as.matrix(df[idx, c("x", "y")])
-  stopifnot(all(is.finite(positions)))
-  unname(positions)
-})
-saveRDS(list(graph = graph, positions = xy, params = params), "inst/extdata/workbench_demo.rds", version = 3)
+source("inst/app/modules/mod_landing.R")
+layouts <- unname(preview_layouts)
+coordinates <- function(separate) {
+  lapply(setNames(layouts, layouts), function(layout) preview_positions(graph, layout, separate))
+}
+saveRDS(list(graph = graph, positions = coordinates(FALSE), separated = coordinates(TRUE), params = params),
+        "inst/extdata/workbench_demo.rds", version = 3)
 print(table(igraph::V(graph)$Modularity))
 print(c(igraph::vcount(graph), igraph::ecount(graph)))

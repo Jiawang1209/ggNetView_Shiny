@@ -1,6 +1,9 @@
-preview_layouts <- c("模块聚类" = "circlepack", "力导向" = "fr", "环形模块" = "circular_modules_gephi_layout",
-                     "同心圆" = "gephi", "星形" = "star", "花瓣" = "petal",
-                     "环形" = "circle_outline", "心形" = "heart_centered", "多重环" = "multirings", "WGCNA" = "WGCNA")
+preview_layouts <- c("ForceAtlas2" = "forceatlas2", "中心模块环" = "circular_modules_centered",
+                     "分组分列" = "multipartite_linear", "核心–边缘" = "core_periphery",
+                     "同心圆" = "gephi", "圆盘堆积" = "pack",
+                     "WGCNA" = "WGCNA", "模块聚类" = "circlepack", "力导向 FR" = "fr",
+                     "环形模块" = "circular_modules_gephi_layout", "星形" = "star", "花瓣" = "petal",
+                     "环形" = "circle_outline", "心形" = "heart_centered", "多重环" = "multirings")
 
 preview_colors <- c("#7055E5", "#0FB89B", "#FA9840", "#F35E85", "#398BEA",
                     "#79BD46", "#BD55D4", "#21B8DC", "#C3865A", "#8694AA")
@@ -31,15 +34,19 @@ preview_payload <- function(g, positions, layout) {
        colors = I(unname(colors[m])), directed = igraph::is_directed(g))
 }
 
-preview_positions <- function(g, layout) {
+preview_positions <- function(g, layout, separate = FALSE) {
   # A pie builder returns component values only, without the module columns
   # used by the standard layouts. Use a separate graph for display geometry.
   if (!"Modularity" %in% igraph::vertex_attr_names(g)) {
     original_names <- igraph::vertex_attr(g, "name")
     g <- ggNetView::build_graph_from_igraph(g, use_existing_modules = FALSE)
   } else original_names <- igraph::vertex_attr(g, "name")
+  # A canvas consumes coordinates, not a grid device. Use the fixed-span
+  # option for this overview only. The editor can then redraw at any size.
   result <- ggNetView::ggNetView(g, layout = layout, layout_module = "order", seed = 1115,
-                                 show_edges = FALSE, return_layout = TRUE)
+    node_size = if ("Degree" %in% igraph::vertex_attr_names(g)) "Degree" else 3,
+    node_size_range = c(1, 6), node_stroke = 0.2, prevent_overlap = separate,
+    overlap_span_mm = if (separate) 110, show_edges = FALSE, return_layout = TRUE)
   df <- result$layout_data$graph_ly_final
   index <- match(original_names, df$name)
   if (length(index) != igraph::vcount(g) || anyNA(index) || anyDuplicated(index) ||
@@ -62,6 +69,8 @@ mod_landing_ui <- function(id) {
           div(class = "network-picker", selectInput(ns("graph_id"), NULL, choices = "微生物共现网络" , selectize = FALSE)),
           uiOutput(ns("tag"), inline = TRUE),
           div(class = "network-actions",
+            div(class = "preview-spacing", title = "画布按 110 mm 长轴估算间距，正式绘图可按输出尺寸自动调整",
+                bslib::input_switch(ns("separate"), "节点避让", value = TRUE)),
             tool("search", "search", "搜索节点"), tool("expand", "arrows-fullscreen", "展开网络"),
             actionButton(ns("edit"), "编辑绘图", icon = wb_icon("sliders2"), class = "wb-secondary")
           )
@@ -108,7 +117,7 @@ mod_landing_server <- function(id, registry) {
       item <- req(selected())
       identical(item$id, registry$demo_id) && identical(item$created_at, session$userData$demo_created)
     })
-    layout <- reactiveVal("circlepack")
+    layout <- reactiveVal(preview_layouts[[1L]])
     cache <- new.env(parent = emptyenv())
     observe({
       graphs <- registry_list(registry, "graph")
@@ -127,7 +136,8 @@ mod_landing_server <- function(id, registry) {
     })
     observeEvent(input$edit, {
       req(selected())
-      registry$visual_request <- list(id = selected()$id, layout = layout(), click = input$edit)
+      registry$visual_request <- list(id = selected()$id, layout = layout(),
+                                      separate = isTRUE(input$separate), click = input$edit)
       bslib::nav_select("main_nav", "Visual Lab", session = session$rootScope())
     })
     output$tag <- renderUI({
@@ -180,12 +190,13 @@ mod_landing_server <- function(id, registry) {
         return(send(list(message = "当前网络超过交互预览范围（3,000 个节点或 30,000 条边）。可在子图与模块中提取子图，或进入网络绘图。")))
       }
       tryCatch({
-        pos <- if (is_demo()) {
-          workbench_demo$positions[[key]]
-        } else cache$positions[[key]]
+        separate <- isTRUE(input$separate)
+        variant <- if (separate) "separated" else "positions"
+        slot <- paste(key, variant)
+        pos <- if (is_demo()) workbench_demo[[variant]][[key]] else cache$positions[[slot]]
         if (is.null(pos)) {
-          pos <- preview_positions(g, key)
-          cache$positions[[key]] <- pos
+          pos <- preview_positions(g, key, separate)
+          cache$positions[[slot]] <- pos
         }
         send(preview_payload(g, pos, key))
       }, error = function(e) send(list(message = paste("此布局暂不可用，请切换布局。", conditionMessage(e)))))

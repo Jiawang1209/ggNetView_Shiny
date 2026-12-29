@@ -57,11 +57,31 @@ analysis_literal <- function(x) {
   paste(deparse(x, width.cutoff = 94L, control = flags), collapse = "\n")
 }
 
+# A jitter SD derived from the layout span can land between two decimals
+# that R reads back identically. Keep ordinary plot options short, falling
+# back to a hexadecimal double only when decimal parsing loses precision.
+analysis_plot_literal <- function(params) {
+  if (is.null(params$node_jitter_sd)) return(analysis_literal(params))
+  fields <- vapply(seq_along(params), function(i) {
+    key <- names(params)[i]
+    value <- params[[i]]
+    text <- analysis_literal(value)
+    if (key == "node_jitter_sd" && is.double(value) && length(value) == 1L && is.finite(value) &&
+        !identical(as.numeric(text), value)) text <- sprintf("%a", value)
+    paste0(deparse(as.name(key), backtick = TRUE), " = ", text)
+  }, "")
+  paste0("list(\n  ", paste(fields, collapse = ",\n  "), "\n)")
+}
+
 analysis_step_lines <- function(run) {
+  if (run$kind == "network_test") return("outputs <- run_network_test(inputs, params)$outputs")
   if (run$kind %in% c("topology", "sample_topology", "centrality", "ivi", "zipi", "attack", "influence", "press"))
     return(metrics_replay_lines(run))
   if (run$kind %in% c("compare", "grouped", "standard", "adaptive", "module", "triple", "mantel"))
     return(compare_replay_lines(run))
+  if (run$kind == "plot" && !is.null(run$params$grid_size)) return(c(
+    "result <- do.call(ggNetView::ggnetview_density, c(list(graph_obj = inputs[[1L]], return_layout = TRUE), params), envir = baseenv())",
+    "outputs <- list(figure = result$plot, density_grid = result$density_data)"))
   if (run$kind == "plot") return(c(
     "graph_obj <- inputs[[1L]]",
     "figure <- do.call(ggNetView::ggNetView, c(list(graph_obj = graph_obj), params), envir = baseenv())",
@@ -101,12 +121,13 @@ analysis_script <- function(snapshot) {
     inputs <- run$input_items
     labels <- unname(vapply(inputs, `[[`, "", "name"))
     code <- analysis_step_lines(run)
+    params_text <- if (run$kind == "plot") analysis_plot_literal(run$params) else literal(run$params)
     if (!length(code)) stop("缺少可重跑代码：", run$title)
     lines <- c(lines, "", paste0("# ", i, ". ", gsub("[\r\n]", " ", run$title)),
       paste0("input_ids <- ", literal(unname(run$inputs))),
       paste0("inputs <- setNames(objects[", literal(run$input_keys), "], ", literal(labels), ")"),
       paste0("types <- ", literal(unname(vapply(inputs, `[[`, "", "type")))),
-      paste0("params <- ", literal(run$params)), paste0("extras <- ", literal(run$extras)),
+      paste0("params <- ", params_text), paste0("extras <- ", literal(run$extras)),
       paste0("output_keys <- ", literal(run$output_keys)), "outputs <- list()",
       code,
       "stopifnot(all(names(output_keys) %in% names(outputs)))",

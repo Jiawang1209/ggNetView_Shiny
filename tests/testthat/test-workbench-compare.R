@@ -1,8 +1,10 @@
 # Run with the same installed ggNetView version as inst/app/global.R.
 for (file in c("app_validation", "app_adapters", "app_graph_builders", "app_compare_environment", "app_replay_compare",
-               "app_registry", "app_task_feedback", "app_ui_helpers", "app_gallery_presets")) {
+               "app_registry", "app_task_feedback", "app_ui_helpers", "app_layout_controls", "app_gallery_presets")) {
   sys.source(testthat::test_path("../../R", paste0(file, ".R")), envir = environment())
 }
+sys.source(testthat::test_path("../../R/app_network_tests.R"), envir = environment())
+sys.source(testthat::test_path("../../inst/app/modules/mod_network_tests.R"), envir = environment())
 sys.source(testthat::test_path("../../inst/app/modules/mod_compare_environment.R"), envir = environment())
 .ggnetview_backend <- asNamespace("ggNetView")
 comparison_fixture <- function() {
@@ -261,13 +263,21 @@ test_that("network runs preserve named graph inputs and group memberships for of
   groups <- registry_add(registry, "分组", "sample_metadata", g$sample_metadata)
   shiny::testServer(mod_compare_environment_server, args = list(registry = registry, section = "compare"), {
     session$setInputs(task = "compare", compare_graph_ids = c(b$id, a$id), link_level = "Node",
-                      comparison_pairs = "B,A", single_layout = "circle", layout_module = "random")
+                      comparison_pairs = "B,A", single_layout = "forceatlas2", layout_module = "random",
+                      iterations = 80, module_strength = 0.25, gravity = 0.125, strong_gravity = TRUE,
+                      prevent_overlap = TRUE, overlap_padding = 0.15)
     suppressWarnings(session$setInputs(run_compare = 1))
     expect_identical(registry$runs[[1]]$inputs, c(b$id, a$id))
     expect_false(any(c("topology", "overlap") %in% names(registry$runs[[1]]$outputs)))
     session$setInputs(task = "grouped", multi_matrix_id = matrix$id, multi_group_id = groups$id,
                       multi_r = 0.7, multi_p = 0.05, multi_proc = "none", run_multi_group = 1)
     expect_identical(registry$runs[[2]]$inputs, c(matrix$id, groups$id))
+    for (run in registry$runs) {
+      expect_identical(run$params$layout, "forceatlas2")
+      expect_true(run$params$strong_gravity)
+      expect_identical(run$params$iterations, 80L)
+      expect_equal(run$params$overlap_padding, 0.15)
+    }
     expect_equal(registry$runs[[2]]$tables[[1]][["边数"]], c(47L, 21L, 28L))
     expect_match(registry$runs[[2]]$method, "Pearson")
   })
@@ -290,7 +300,9 @@ test_that("adaptive, module, triple and partial Mantel actions each capture and 
   shiny::testServer(mod_compare_environment_server, args = list(registry = registry, section = "environment"), {
     session$setInputs(task = "adaptive", spec_id = mat$id, env_id = env$id, draw_curves = TRUE)
     suppressWarnings(session$setInputs(run_environment_manual = 1))
-    suppressWarnings(session$setInputs(task = "module", module_graph_id = graph$id, run_module_environment = 1))
+    suppressWarnings(session$setInputs(task = "module", module_graph_id = graph$id, module_layout = "forceatlas2",
+                                       iterations = 70, linlog = TRUE, prevent_overlap = TRUE,
+                                       overlap_mode = "fixed", overlap_span_mm = 145, run_module_environment = 1))
     suppressWarnings(session$setInputs(task = "triple", triple_graph_id = graph$id,
                                        triple_link_adjust = "BH", run_environment_triple = 1))
     session$setInputs(task = "mantel", mantel_scope = "partial", control_id = control$id,
@@ -301,6 +313,9 @@ test_that("adaptive, module, triple and partial Mantel actions each capture and 
   runs <- shiny::isolate(registry$runs)
   expect_equal(unname(vapply(runs, "[[", "", "kind")), c("adaptive", "module", "triple", "mantel"))
   expect_identical(runs[[2]]$inputs, c(mat$id, env$id, graph$id))
+  expect_identical(runs[[2]]$params$layout, "forceatlas2")
+  expect_equal(runs[[2]]$params$overlap_span_mm, 145)
+  expect_true(runs[[2]]$params$linlog)
   expect_identical(runs[[4]]$inputs, c(mat$id, env$id, control$id))
   expect_true("BH 校正 P" %in% names(runs[[3]]$tables[[1]]))
   expect_match(runs[[4]]$method, "偏 Mantel")

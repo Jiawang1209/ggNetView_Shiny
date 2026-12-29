@@ -3,16 +3,16 @@
 metrics_env <- new.env(parent = globalenv())
 metrics_root <- testthat::test_path("../..")
 metrics_env$.ggnetview_backend <- asNamespace("ggNetView")
-for (file in c("adapters", "exports", "graph_inspect", "perturbation_adapters",
+for (file in c("adapters", "exports", "graph_inspect", "network_tests", "perturbation_adapters",
                "registry", "replay_metrics", "task_feedback", "topology_adapters", "topology_readings", "ui_helpers", "validation")) {
   sys.source(file.path(metrics_root, "R", paste0("app_", file, ".R")), envir = metrics_env)
 }
-for (file in c("data_hub", "graph_explorer", "topology_results", "zipi_results", "perturbation")) {
+for (file in c("data_hub", "graph_explorer", "topology_results", "zipi_results", "network_tests", "perturbation")) {
   sys.source(file.path(metrics_root, "inst/app/modules", paste0("mod_", file, ".R")), envir = metrics_env)
 }
 
 metrics_case <- function() {
-  testthat::skip_if_not(identical(as.character(getNamespaceVersion("ggNetView")), "0.3.0"))
+  testthat::skip_if_not(identical(as.character(getNamespaceVersion("ggNetView")), "0.5.0"))
   fixture <- function(name, ...) {
     utils::read.csv(file.path(metrics_root, "inst/extdata", paste0("phase2_example_", name, ".csv")), ...)
   }

@@ -105,6 +105,7 @@ safe_multi_network_compare <- function(graphs, params = list()) {
     k_nn = 2
   )
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
+  if (!is.null(params$layout_reference)) call_args$layout <- NULL
   call_args <- filter_function_call_args(fn, call_args)
 
   result <- safe_call(
@@ -701,6 +702,12 @@ comparison_current_args <- function(params) {
   params
 }
 
+# Only these coordinate options may pass via ... to ggNetView(). In
+# particular, keep network-to-network geometry out of individual panels.
+network_coord_args <- c("core_by", "node_order", "center_module", "module_strength", "prevent_overlap", "overlap_padding",
+  "overlap_span_mm", "iterations", "gravity", "scaling_ratio", "linlog",
+  "strong_gravity", "shrink", "node_jitter", "node_jitter_sd")
+
 safe_multi_group_network <- function(mat, group_info = NULL, params = list()) {
   fn <- resolve_ggnetview_function("ggNetView_multi")
   if (is.null(fn)) {
@@ -732,9 +739,10 @@ safe_multi_group_network <- function(mat, group_info = NULL, params = list()) {
     layout_module = "adjacent"
   )
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
+  if (!is.null(params$layout_reference)) call_args$layout <- NULL
   # ggNetView_multi() passes graphical arguments to ggNetView() via ... .
   # Do not discard these arguments or pass group-only layout fields through.
-  supported <- c(names(formals(fn)), "layout_module", "orientation", "angle", "scale",
+  supported <- c(names(formals(fn)), network_coord_args, "layout_reference", "layout_module", "orientation", "angle", "scale",
                  "anchor_dist", "edge_alpha", "edge_curve", "node_fill", "k_nn")
   call_args <- call_args[names(call_args) %in% supported]
   if (!is.null(call_args$nrow) && !is.null(call_args$ncol) &&
@@ -1118,9 +1126,9 @@ apply_environment_pair_params <- function(params, env_select, spec_select) {
   list(ok = TRUE, params = params, pairs = parsed_pairs$pairs, warnings = parsed_pairs$warnings)
 }
 
-filter_function_call_args <- function(fn, call_args) {
+filter_function_call_args <- function(fn, call_args, forwarded = character()) {
   fn_formals <- formals(fn)
-  allowed_names <- names(fn_formals)
+  allowed_names <- c(names(fn_formals), if ("..." %in% names(fn_formals)) forwarded)
   call_args <- call_args[names(call_args) %in% allowed_names]
 
   if ("group_layout" %in% names(call_args) && "group_layout" %in% allowed_names) {
@@ -1363,7 +1371,7 @@ safe_module_environment_heatmap <- function(graph, env, otu_mat, env_blocks = NU
     distance = 3
   )
   call_args <- utils::modifyList(defaults, params, keep.null = TRUE)
-  call_args <- filter_function_call_args(fn, call_args)
+  call_args <- filter_function_call_args(fn, call_args, network_coord_args)
 
   result <- safe_call({
     fn <- heatmap_singleton_compat(fn, env_select)

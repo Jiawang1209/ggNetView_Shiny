@@ -75,7 +75,7 @@ metrics_replay_lines <- function(run) {
                         sample_stats = "result$sample_stat"),
     centrality = , ivi = c(node_metrics = "nodes", graph = "computed$graph"),
     zipi = c(zipi = "roles", plot = "computed$plot"),
-    attack = c(curve = "result$curve", robustness = "result$robustness_index"),
+    attack = c(curve = "result$curve", robustness = "result$robustness_index", critical = "result$critical"),
     influence = c(influence = "influence", graph = "computed$graph"),
     press = c(net_effect = "result$net_effect", response = "result$response")
   )

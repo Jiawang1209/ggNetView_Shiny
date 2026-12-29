@@ -1,516 +1,143 @@
 
-<!-- README.md is generated from README.Rmd. Please edit that file -->
+<!-- README.md and README.html are generated from README.Rmd. Edit this source file. -->
 
-# ggNetView <img src="man/figures/logo.png" align="right" width="240" hight="240" />
+# ggNetView Shiny <img src="inst/app/www/ggnetview-logo-192.png" align="right" width="142" alt="ggNetView logo" />
 
-<!-- badges: start -->
+**ggNetView Shiny** 是 [ggNetView](https://github.com/Jiawang1209/ggNetView) **v0.5.0** 的中文网络分析工作台。从丰度矩阵、边表或已有网络出发，检查模块和关键节点，比较不同样本组，再导出图形、统计表和可复算的 R 代码。
 
-<!-- badges: end -->
+[快速启动](#快速启动) · [选择布局](#选择布局) · [绘图参数](#绘图参数) · [网络稳定性](#网络稳定性) · [网络比较](#网络比较) · [工作台指南](WORKBENCH.md) · [ggNetView 手册](https://jiawang1209.github.io/ggNetView-manual/) · [引用](#引用)
 
-ggNetView is an R package for network analysis and visualization. It
-provides flexible and publication-ready tools for exploring complex
-biological and ecological networks.
+<figure>
+<img src="man/figures/README-workbench.png" alt="交互工作台可切换布局、搜索节点和高亮模块" />
+<figcaption aria-hidden="true">交互工作台可切换布局、搜索节点和高亮模块</figcaption>
+</figure>
 
-</br> </br> </br>
+## 快速启动
 
-## Run the Shiny app
-
-本项目的中文工作台使用**已安装的 ggNetView 0.3.0**。请先在当前 R 中确认版本。
-仓库根目录保留历史 0.2.0 包源码，请勿用本目录覆盖已安装的 ggNetView。
-
-```r
-stopifnot(packageVersion("ggNetView") == "0.3.0")
-shiny::runApp("inst/app")
-```
-
-macOS 可双击 `run_app.command`。首次使用可在「网络工作台」切换布局，点击「编辑绘图」导出图形和复现脚本，或在「示例库」直接运行分析。
-
-[工作台使用说明、数据格式和验证方法](WORKBENCH.md) · [ggNetView 包源码](https://github.com/Jiawang1209/ggNetView)
-
-## Package examples
-
-以下保留原仓库的 R 包用例。工作台的当前参数和代码以绘图页导出的脚本为准。
-
-## Example1
-
-### Step1: load ggNetView
+已安装 ggNetView 0.5.0 和 Shiny 依赖时，在项目根目录运行下面一行。macOS 也可以双击 [run_app.command](run_app.command)。
 
 ``` r
-library(ggplot2)
-#> Warning: package 'ggplot2' was built under R version 4.5.2
-library(ggnewscale)
-library(ggNetView)
-#> 
-#>                                                ░██               ░██
-#>                                                ░██
-#>  ░████████  ░████████ ░████████   ░███████  ░████████ ░██    ░██ ░██ ░███████  ░██    ░██    ░██
-#> ░██    ░██ ░██    ░██ ░██    ░██ ░██    ░██    ░██    ░██    ░██ ░██░██    ░██ ░██    ░██    ░██
-#> ░██    ░██ ░██    ░██ ░██    ░██ ░█████████    ░██     ░██  ░██  ░██░█████████  ░██  ░████  ░██
-#> ░██   ░███ ░██   ░███ ░██    ░██ ░██           ░██      ░██░██   ░██░██          ░██░██ ░██░██
-#>  ░█████░██  ░█████░██ ░██    ░██  ░███████      ░████    ░███    ░██ ░███████     ░███   ░███
-#>        ░██        ░██
-#>  ░███████   ░███████
-#> 
-#> 
-#> Yue Liu, Chao Wang (2026). ggNetView: An R Package for Reproducible and Deterministic Network Analysis and Visualization.
-#> 
-#>   Maintainers:
-#>    - Yue Liu <yueliu@iae.ac.cn>
-#>    - Chao Wang <cwang@iae.ac.cn>
-#> 
-#>   Manual: https://jiawang1209.github.io/ggNetView-manual/
-#>   GitHub: https://github.com/Jiawang1209/ggNetView
-#>   Bug Reports: https://github.com/Jiawang1209/ggNetView/issues
-#> 
-#> 
-#>   Type citation('ggNetView') for how to cite this package.
-#>   Run browseVignettes('ggNetView') for documentation.
-#> 
+shiny::runApp("inst/app", host = "127.0.0.1", launch.browser = TRUE)
 ```
 
-### Step2: load Data
+| 想做什么 | 从哪里开始 |
+|----|----|
+| 看一个模块和其他模块如何连接 | [选择布局](#选择布局) → 选「中心模块环」→ 点模块高亮整组 |
+| 查看高度数节点集中在哪里 | [绘图参数](#绘图参数) → 固定坐标 → 按度数绘制密度图 |
+| 从数据构网 | [核对表格格式](WORKBENCH.md#输入表格) →「数据管理」→「网络构建」 |
+| 检查边和节点排名是否稳定 | [网络稳定性](#网络稳定性) → 重采样或扫描相关阈值 |
+| 判断连边、模块或节点角色是否变化 | [网络比较](#网络比较) → 选已有网络或特征矩阵 |
+| 导出可复算的结果 | [结果导出](WORKBENCH.md#导出复现与恢复) → Word、完整结果 RDS 或含 `analysis.R` 与输入的 ZIP |
 
-> You can load raw matrix
+<details>
+
+<summary>
+
+首次使用时安装依赖
+</summary>
+
+使用 R 4.2 或更高版本。以下命令假定独立的 ggNetView 0.5.0 源码与工作台放在相邻目录。编译源码需要 C++ 工具链。已安装对应版本可跳过第二步。
 
 ``` r
-data("otu_tab")
+packages <- c("shiny", "bslib", "DT", "shinycssloaders", "ggplot2", "igraph",
+              "jsonlite", "tidygraph", "patchwork", "psych", "scales", "remotes")
+missing <- setdiff(packages, rownames(installed.packages()))
+if (length(missing)) install.packages(missing)
 
-otu_tab[1:5, 1:5]
-#>        KO1  KO2  KO3  KO4  KO5
-#> ASV_1 1113 1968  816 1372 1062
-#> ASV_2 1922 1227 2355 2218 2885
-#> ASV_3  568  460  899  902 1226
-#> ASV_4 1433  400  535  759 1287
-#> ASV_6  882  673  819  888 1475
+src <- normalizePath("../ggNetView", mustWork = TRUE)
+stopifnot(read.dcf(file.path(src, "DESCRIPTION"))[1, "Version"] == "0.5.0")
+remotes::install_local(src, upgrade = "never", dependencies = NA)
 ```
 
-> You can load rarely matrix. Note : the rownames of `otu_rare` is the
-> features.
+首次安装后重启 R。工作台开发仓库根目录保留历史包源码，请勿从这里安装同名包。[独立库、可选分析包及导出依赖](WORKBENCH.md#启动)
+
+</details>
+
+## 选择布局
+
+同一张微生物共现网络有 **262 个节点、701 条边**。前三幅图保留相同的模块配色。第四幅直接沿用第三幅的节点坐标，按度数加权。[演示数据生成脚本](tools/build_workbench_demo.R)
+
+<img src="man/figures/README-layouts-1.png" alt="中心模块环、分组分列、核心–边缘及同坐标的度数加权密度" width="100%" style="display: block; margin: auto;" />
+
+| 观察目标 | 工作台选项 | 对应的 R 参数 |
+|----|----|----|
+| 把指定模块放在中间，查看它与周围模块的连接 | 中心模块环 → 中心分组 | `circular_modules_centered` · `center_module` |
+| 每个组排一列，按节点属性从上到下排序 | 分组分列 → 列内排序字段 | `multipartite_linear` · `node_order` |
+| 让评分高的节点靠近圆心 | 核心–边缘 → 核心评分字段 | `core_periphery` · `core_by` |
+| 看节点数量或权重在图中的集中位置 | 密度图 → 节点权重、带宽、每轴网格数 | `ggnetview_density()` · `weight` · `bandwidth` · `grid_size` |
+
+首页可直接切换 **15 种布局**。点「编辑绘图」进入「网络绘图」，可搜索全部 **68 种布局**。[布局图册](man/figures/README-atlas.png) 按布局各列一次。选择缩略图就能逐步比较吸引、收缩、抖动和避让，再把参数套用到自己的网络。ForceAtlas2 等 6 种布局另有 1,951 个节点的大网络示例。
+
+## 绘图参数
+
+**1. 选择网络和布局。** 先点「预览」检查图形，满意后点「绘制并保存到工作区」。在「模块、轮廓与标签」下，可将模块名放在分组上方、按节点属性映射字号，或隐藏重叠文字。ForceAtlas2 的「示例参数」可直接复现包首页的力导向设置。
+
+<figure>
+<img src="man/figures/README-editor.png" alt="绘图页随所选布局切换参数，支持预览、保存与图形下载" />
+<figcaption aria-hidden="true">绘图页随所选布局切换参数，支持预览、保存与图形下载</figcaption>
+</figure>
+
+**2. 沿用坐标绘制密度图。** 展开「共用节点坐标」，点「固定当前预览坐标」，切换到「密度图」，将权重设为 `Degree`。也可导入包含 `name`、`x`、`y` 的 CSV。颜色按每张图各自的峰值归一化，跨图对照时需留意带宽、权重与布局的影响。
+
+**3. 在 R 中复现。** 展开「复现代码与参数」下载源网络、脚本、坐标或密度网格。下面用演示网络复现一对共用坐标的图。
 
 ``` r
-data("otu_rare")
-
-otu_tab[1:5, 1:5]
-#>        KO1  KO2  KO3  KO4  KO5
-#> ASV_1 1113 1968  816 1372 1062
-#> ASV_2 1922 1227 2355 2218 2885
-#> ASV_3  568  460  899  902 1226
-#> ASV_4 1433  400  535  759 1287
-#> ASV_6  882  673  819  888 1475
-```
-
-> 
-
-``` r
-data("otu_rare_relative")
-
-otu_rare_relative[1:5, 1:5]
-#>              KO1        KO2        KO3        KO4        KO5
-#> ASV_1 0.03306667 0.05453333 0.02013333 0.03613333 0.02686667
-#> ASV_2 0.05750000 0.03393333 0.06046667 0.05810000 0.07320000
-#> ASV_3 0.01733333 0.01296667 0.02290000 0.02336667 0.03106667
-#> ASV_4 0.04266667 0.01093333 0.01416667 0.01933333 0.03346667
-#> ASV_6 0.02646667 0.01856667 0.02110000 0.02353333 0.03806667
-```
-
-> You can load node annotation. Note : the rownames of `tax_tab` is
-> NULL.
-
-``` r
-data("tax_tab")
-
-tax_tab[1:5, 1:5]
-#> # A tibble: 5 × 5
-#>   OTUID  Kingdom  Phylum          Class          Order            
-#>   <chr>  <chr>    <chr>           <chr>          <chr>            
-#> 1 ASV_2  Archaea  Thaumarchaeota  Unassigned     Nitrososphaerales
-#> 2 ASV_3  Bacteria Verrucomicrobia Spartobacteria Unassigned       
-#> 3 ASV_31 Bacteria Actinobacteria  Actinobacteria Actinomycetales  
-#> 4 ASV_27 Archaea  Thaumarchaeota  Unassigned     Nitrososphaerales
-#> 5 ASV_9  Bacteria Unassigned      Unassigned     Unassigned
-```
-
-### Step3: create graph object
-
-``` r
-obj <- build_graph_from_mat(
-  mat = otu_rare_relative,
-  transfrom.method = "none",
-  method = "WGCNA",
-  cor.method = "pearson",
-  proc = "BH",
-  r.threshold = 0.7,
-  p.threshold = 0.05,
-  node_annotation = tax_tab
+source("tools/workbench_backend.R")
+invisible(workbench_backend())
+graph <- readRDS("inst/extdata/workbench_demo.rds")$graph
+network <- ggNetView::ggNetView(
+  graph, layout = "core_periphery", core_by = "Degree",
+  layout_module = "order", return_layout = TRUE
 )
-
-obj
-#> # A tbl_graph: 2049 nodes and 9602 edges
-#> #
-#> # An undirected simple graph with 100 components
-#> #
-#> # Node Data: 2,049 × 14 (active)
-#>    name    modularity modularity2 modularity3 Modularity Degree Strength Kingdom
-#>    <chr>   <fct>      <ord>       <chr>       <ord>       <dbl>    <dbl> <chr>  
-#>  1 ASV_916 1          1           1           1              58     50.5 Bacter…
-#>  2 ASV_777 1          1           1           1              58     48.7 Bacter…
-#>  3 ASV_606 1          1           1           1              55     45.8 Bacter…
-#>  4 ASV_740 1          1           1           1              54     47.2 Bacter…
-#>  5 ASV_14… 1          1           1           1              54     44.5 Bacter…
-#>  6 ASV_23… 1          1           1           1              54     47.4 Bacter…
-#>  7 ASV_15… 1          1           1           1              52     45.3 Bacter…
-#>  8 ASV_24… 1          1           1           1              52     43.0 Bacter…
-#>  9 ASV_19… 1          1           1           1              52     43.0 Bacter…
-#> 10 ASV_568 1          1           1           1              51     45.1 Bacter…
-#> # ℹ 2,039 more rows
-#> # ℹ 6 more variables: Phylum <chr>, Class <chr>, Order <chr>, Family <chr>,
-#> #   Genus <chr>, Species <chr>
-#> #
-#> # Edge Data: 9,602 × 5
-#>    from    to weight correlation corr_direction
-#>   <int> <int>  <dbl>       <dbl> <chr>         
-#> 1  1771  1825  0.793       0.793 Positive      
-#> 2   594   597  0.895       0.895 Positive      
-#> 3   588   597  0.864       0.864 Positive      
-#> # ℹ 9,599 more rows
-```
-
-### Step4: ggNetView to plot
-
-> Basic network plot
-
-``` r
-p1 <- ggNetView(
-  graph_obj = obj,
-  layout = "gephi",
-  layout.module = "adjacent",
-  group.by = "Modularity",
-  fill.by = "Modularity",
-  pointsize = c(1, 5),
-  center = F,
-  jitter = F,
-  mapping_line = F,
-  shrink = 0.9,
-  linealpha = 0.2,
-  linecolor = "#d9d9d9"
-) 
-
-p1
-```
-
-<img src="man/figures/README-unnamed-chunk-8-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-    ggsave(file = "Output/p1.pdf",
-           plot = p1,
-           height = 10,
-           width = 10)
-
-> Add outer line in netwotk plot
-
-``` r
-p2 <- ggNetView(
-  graph_obj = obj,
-  layout = "gephi",
-  layout.module = "adjacent",
-  group.by = "Modularity",
-  fill.by = "Modularity",
-  pointsize = c(1, 5),
-  center = F,
-  jitter = TRUE,
-  jitter_sd = 0.15,
-  mapping_line = TRUE,
-  shrink = 0.9,
-  linealpha = 0.2,
-  linecolor = "#d9d9d9",
-  add_outer = T,
-  label = T
-) 
-#> Coordinate system already present.
-#> ℹ Adding new coordinate system, which will replace the existing one.
-
-p2
-#> Warning: No shared levels found between `names(values)` of the manual scale and the
-#> data's fill values.
-```
-
-<img src="man/figures/README-unnamed-chunk-9-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-    ggsave(file = "Output/p2.pdf",
-           plot = p2,
-           height = 10,
-           width = 10)
-
-> Change the fill of node points.
-
-``` r
-p3 <- ggNetView(
-  graph_obj = obj,
-  layout = "gephi",
-  layout.module = "adjacent",
-  group.by = "Modularity",
-  fill.by = "Phylum",
-  pointsize = c(1, 5),
-  center = F,
-  jitter = TRUE,
-  jitter_sd = 0.15,
-  mapping_line = TRUE,
-  shrink = 0.9,
-  linealpha = 0.2,
-  linecolor = "#d9d9d9",
-  add_outer = T,
-  label = T
-) 
-#> Coordinate system already present.
-#> ℹ Adding new coordinate system, which will replace the existing one.
-
-p3
-#> Warning: No shared levels found between `names(values)` of the manual scale and the
-#> data's fill values.
-```
-
-<img src="man/figures/README-unnamed-chunk-10-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-    ggsave(file = "Output/p3.pdf",
-           plot = p3,
-           height = 10,
-           width = 10)
-
-> Change the color of node points.
-
-``` r
-p4 <- ggNetView(
-  graph_obj = obj,
-  layout = "gephi",
-  layout.module = "adjacent",
-  group.by = "Modularity",
-  fill.by = "Phylum",
-  color.by = "Phylum",
-  pointsize = c(1, 5),
-  center = F,
-  jitter = TRUE,
-  jitter_sd = 0.15,
-  mapping_line = TRUE,
-  shrink = 0.9,
-  linealpha = 0.2,
-  linecolor = "#d9d9d9",
-  add_outer = T,
-  label = T
-) 
-#> Coordinate system already present.
-#> ℹ Adding new coordinate system, which will replace the existing one.
-
-p4
-#> Warning: No shared levels found between `names(values)` of the manual scale and the
-#> data's fill values.
-```
-
-<img src="man/figures/README-unnamed-chunk-11-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-    ggsave(file = "Output/p4.pdf",
-           plot = p4,
-           height = 10,
-           width = 10)
-
-> Add node label
-
-``` r
-p5 <- ggNetView(
-  graph_obj = obj,
-  layout = "gephi",
-  layout.module = "adjacent",
-  group.by = "Modularity",
-  fill.by = "Modularity",
-  pointsize = c(1, 5),
-  center = F,
-  jitter = TRUE,
-  jitter_sd = 0.15,
-  mapping_line = TRUE,
-  shrink = 0.9,
-  linealpha = 0.2,
-  linecolor = "#d9d9d9",
-  add_outer = T,
-  label = T,
-  pointlabel = "top1"
-) 
-#> Coordinate system already present.
-#> ℹ Adding new coordinate system, which will replace the existing one.
-
-p5
-#> Warning: No shared levels found between `names(values)` of the manual scale and the
-#> data's fill values.
-```
-
-<img src="man/figures/README-unnamed-chunk-12-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-    ggsave(file = "Output/p3.pdf", 
-           plot = p5,
-           height = 10,
-           width = 10)
-
-## Example2
-
-> Get information of graph_object
-
-``` r
-Sub_module_1 <- get_subgraph(graph_obj = obj, select_module = "1")
-#>    Module Number
-#> 1       1    416
-#> 2       7    161
-#> 3       6    137
-#> 4       9    121
-#> 5       4    112
-#> 6       2    105
-#> 7       3    104
-#> 8      11    101
-#> 9       8     87
-#> 10     10     80
-#> 11      5     78
-#> 12     13     70
-#> 13     16     52
-#> 14     15     51
-#> 15     14     46
-#> 16 Others    328
-
-names(Sub_module_1)
-#> [1] "sub_graph_all"    "stat_module"      "sub_graph_select"
-```
-
-## Example3
-
-``` r
-# load test data in ggNetView
-data("Envdf_4st")
-data("Spedf")
-```
-
-``` r
-out1 <- gglink_heatmaps(
-  env = Envdf_4st,
-  spec = Spedf,
-  env_select = list(Env01 = 1:14, 
-                    Env02 = 15:28,
-                    Env03 = 29:42,
-                    Env04 = 43:56),
-  spec_select = list(Spec01 = 1:8),
-  relation_method = "correlation",
-  spec_layout = "circle_outline",
-  cor.method = "pearson",
-  cor.use = "pairwise",
-  r = 6,
-  distance = 1,
-  orientation = c("top_right", "bottom_right", "top_left", "bottom_left")
+heat <- ggNetView::ggnetview_density(
+  network, weight = "Degree", grid_size = 256, return_layout = TRUE
 )
-#> The max module in network is 2 we use the 2  modules for next analysis
-
-out1[[1]]
 ```
-
-<img src="man/figures/README-unnamed-chunk-15-1.png" alt="" width="100%" style="display: block; margin: auto;" />
-
-## Example4
-
-> Leave lines with a significance level less than 0.05, and change the
-> color of heatmap.
 
 ``` r
-out2 <- gglink_heatmaps(
-  env = Envdf_4st,
-  spec = Spedf,
-  env_select = list(Env01 = 1:14,
-                    Env03 = 29:40,
-                    Env04 = 43:50),
-  spec_select = list(Spec01 = 1:8),
-  relation_method = "correlation",
-  spec_layout = "circle_outline",
-  cor.method = "pearson",
-  cor.use = "pairwise",
-  drop_nonsig = TRUE,
-  HeatmapColorBar = list(c("#2166ac", "#b2182b"), 
-                         c("#1b7837", "#762a83"),
-                         c("#4393c3", "#d6604d")),
-  HeatmapPointFill = "#8c6bb1",
-  CorePointFill = "#225ea8",
-  HeatmapLabelOrient = 45,
-  r = 6,
-  distance = 1,
-  orientation = c("top_right", "top_left", "bottom_left")
-)
-#> The max module in network is 2 we use the 2  modules for next analysis
-
-out2[[2]]
+patchwork::wrap_plots(network$plot, heat$plot)
+write.csv(heat$density_data, "density-grid.csv", row.names = FALSE)
+ggplot2::ggsave("network.pdf", network$plot, width = 9, height = 7, bg = "white")
 ```
 
-<img src="man/figures/README-unnamed-chunk-16-1.png" alt="" width="100%" style="display: block; margin: auto;" />
+## 网络稳定性
 
-## sessionInfo
+进入「网络稳定性」，点击「载入 NatureWater 示例」。工作台按样本总量计算相对丰度，保留平均相对丰度最高的 100 个 ASV。两种方法共用一张矩阵，便于区分样本变化和阈值变化的影响。
 
-``` r
-sessionInfo()
-#> R version 4.5.1 (2025-06-13)
-#> Platform: aarch64-apple-darwin20
-#> Running under: macOS Tahoe 26.2
-#> 
-#> Matrix products: default
-#> BLAS:   /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRblas.0.dylib 
-#> LAPACK: /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
-#> 
-#> locale:
-#> [1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
-#> 
-#> time zone: Asia/Shanghai
-#> tzcode source: internal
-#> 
-#> attached base packages:
-#> [1] stats     graphics  grDevices utils     datasets  methods   base     
-#> 
-#> other attached packages:
-#> [1] ggNetView_1.4.17 ggnewscale_0.5.2 ggplot2_4.0.2   
-#> 
-#> loaded via a namespace (and not attached):
-#>  [1] psych_2.6.1           tidyselect_1.2.1      WGCNA_1.74           
-#>  [4] viridisLite_0.4.3     dplyr_1.2.0           farver_2.1.2         
-#>  [7] viridis_0.6.5         S7_0.2.1              ggraph_2.2.2         
-#> [10] fastmap_1.2.0         tweenr_2.0.3          digest_0.6.39        
-#> [13] rpart_4.1.24          lifecycle_1.0.5       cluster_2.1.8.1      
-#> [16] survival_3.8-3        magrittr_2.0.4        compiler_4.5.1       
-#> [19] rlang_1.1.7           Hmisc_5.2-5           tools_4.5.1          
-#> [22] igraph_2.2.2          utf8_1.2.6            yaml_2.3.12          
-#> [25] data.table_1.18.2.1   knitr_1.51            FNN_1.1.4.1          
-#> [28] labeling_0.4.3        graphlayouts_1.2.2    htmlwidgets_1.6.4    
-#> [31] mnormt_2.1.2          RColorBrewer_1.1-3    withr_3.0.2          
-#> [34] foreign_0.8-90        purrr_1.2.1           BiocGenerics_0.56.0  
-#> [37] nnet_7.3-20           dynamicTreeCut_1.63-1 grid_4.5.1           
-#> [40] polyclip_1.10-7       stats4_4.5.1          preprocessCore_1.70.0
-#> [43] multtest_2.64.0       colorspace_2.1-2      fastcluster_1.3.0    
-#> [46] scales_1.4.0          iterators_1.0.14      MASS_7.3-65          
-#> [49] dichromat_2.0-0.1     cli_3.6.5             rmarkdown_2.30       
-#> [52] generics_0.1.4        otel_0.2.0            rstudioapi_0.18.0    
-#> [55] cachem_1.1.0          ggforce_0.5.0         stringr_1.6.0        
-#> [58] splines_4.5.1         parallel_4.5.1        impute_1.82.0        
-#> [61] matrixStats_1.5.0     base64enc_0.1-6       vctrs_0.7.1          
-#> [64] Matrix_1.7-4          ggrepel_0.9.6         Formula_1.2-5        
-#> [67] htmlTable_2.4.3       foreach_1.5.2         tidyr_1.3.2          
-#> [70] glue_1.8.0            codetools_0.2-20      stringi_1.8.7        
-#> [73] gtable_0.3.6          tibble_3.3.1          pillar_1.11.1        
-#> [76] htmltools_0.5.9       R6_2.6.1              doParallel_1.0.17    
-#> [79] tidygraph_1.3.1       evaluate_1.0.5        lattice_0.22-7       
-#> [82] Biobase_2.70.0        backports_1.5.0       memoise_2.0.1        
-#> [85] Rcpp_1.1.1            nlme_3.1-168          gridExtra_2.3        
-#> [88] checkmate_2.3.4       xfun_0.56             pkgconfig_2.0.3
-```
+| 想了解什么 | 操作 | 示例结果 |
+|----|----|----|
+| 样本减少后还能找回哪些边 | 选择「重采样稳定性」，无放回抽取 80% 的样本，重复 100 次 | 每次抽取 948 个样本。原网络 309 条边中，258 条在至少 90% 的有效重采样中再次出现。 |
+| 提高相关阈值会去掉多少边 | 选择「阈值敏感性」，从 0.25 到 0.50 每隔 0.05 扫描一次 | 连边数从 909 降到 39，非孤立节点从 100 减到 43。 |
 
-#### Citation
+<figure>
+<img src="man/figures/README-stability.png" alt="网络稳定性页面按全样本相关系数展示边在重采样中的入选频率" />
+<figcaption aria-hidden="true">网络稳定性页面按全样本相关系数展示边在重采样中的入选频率</figcaption>
+</figure>
 
-If you use ggNetView in your research, please cite:
+以上结果使用 WGCNA、Spearman 相关和 BH 校正，P 值阈值为 0.05，随机种子为 1115。重采样时固定 \|r\| 下限为 0.35。运行后可切换节点排名、节点数、模块数和连通分量，无需重新抽样。要检查 24 项拓扑指标的波动，运行前勾选对应选项。
 
-    Yue Liu, Chao Wang (2026). ggNetView: An R Package for Reproducible and Deterministic Network Analysis and Visualization. 
+## 网络比较
 
-#### Github & Manual
+进入「网络比较」，先选数据来源，再点「载入比较示例」。已有网络用于描述结构变化，矩阵和分组表用于检验样本组差异。
 
-    https://github.com/Jiawang1209/ggNetView
-    https://jiawang1209.github.io/ggNetView-manual/
+| 数据来源 | 示例与操作 |
+|----|----|
+| 已有网络 | 从相同的 40 个候选 ASV 分别构建 WT、KO 和 OE 网络。可绘制多网络连线图，比较节点与边重叠、连边重排、模块保留和节点角色转换。可指定任意一个网络为参照。 |
+| 特征矩阵 | 载入 WT 和 KO 各 6 个样本、20 个 ASV 与分组表。可按组构网，或比较 190 对特征的相关性差异和两组网络的拓扑差异。自己的数据可提供多个组、指定比较对和置换区组。 |
 
-<h4 align="center">
+<figure>
+<img src="man/figures/README-compare.png" alt="网络比较页用三组网络展示保留、新增和丢失的连边" />
+<figcaption aria-hidden="true">网络比较页用三组网络展示保留、新增和丢失的连边</figcaption>
+</figure>
 
-©微信公众号 RPython
-</h5>
+例如，从 WT 到 KO，有 11 条边保留、81 条新增、87 条丢失。边的变化可能来自筛选阈值或节点集合的改变。要判断组间相关性差异是否显著，请用原始样本进行差异检验。
+
+要评估失去某类节点的影响，在「扰动分析」选择「逐组移除」。[查看数据准备、比较顺序和结果说明](WORKBENCH.md#比较稳定性和扰动分析)
+
+单图可导出 PNG、PDF 和 SVG。要从原始表格重跑整个流程，下载「结果导出」中的「R 代码与输入 ZIP」，完整解压后在该目录运行 `Rscript --vanilla analysis.R`。分享前请核对输入数据。
+
+## 引用
+
+Liu, Y., & Wang, C. (2026). ggNetView: An R package for reproducible biological network analysis and visualization. *Methods in Ecology and Evolution*, 17, 3405–3417. <https://doi.org/10.1111/2041-210x.70446>
+
+使用 `citation("ggNetView")` 获取参考文献及 BibTeX。[包源码与更多示例](https://github.com/Jiawang1209/ggNetView) · [软件存档](https://doi.org/10.5281/zenodo.20175075) · [测试和打包](WORKBENCH.md#验证)

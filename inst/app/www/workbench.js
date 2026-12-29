@@ -336,10 +336,69 @@
       case "reset": reset(); break;
     }
   });
+  // On small screens the figure sits below the controls.
+  document.addEventListener("click", e => {
+    if (matchMedia("(max-width:780px)").matches &&
+        e.target.closest("#visual_lab-preview, #visual_lab-draw, #visual_lab-fa_example")) {
+      $(".visual-lab-preview-card")?.scrollIntoView({block: "start"});
+    }
+  });
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!search.hidden) search.hidden = true;
     else $(".network-view").classList.remove("expanded");
     document.body.classList.remove("drawer");
+  });
+})();
+
+// Keep atlas browsing local. A frame change never invokes a layout engine.
+(() => {
+  window.jQuery(document).on("shiny:value", event => {
+    if (event.name !== "visual_lab-atlas" || !event.value) return;
+    const layout = document.getElementById("visual_lab-layout").value;
+    document.querySelectorAll("[data-atlas-id]").forEach(tile => {
+      const selected = tile.dataset.atlasId === layout;
+      tile.setAttribute("aria-pressed", String(selected));
+      if (!selected || !tile.offsetWidth) return;
+      const scroller = tile.closest(".atlas-index");
+      const bounds = scroller.getBoundingClientRect(), rect = tile.getBoundingClientRect();
+      if (rect.top < bounds.top || rect.bottom > bounds.bottom)
+        scroller.scrollTop += rect.top - bounds.top - 25;
+    });
+  });
+  const stepSelector = ".atlas-step";
+  const select = button => {
+    const panel = button.closest(".layout-atlas");
+    const steps = Array.from(panel.querySelectorAll(stepSelector));
+    const index = steps.indexOf(button);
+    steps.forEach(step => step.setAttribute("aria-pressed", String(step === button)));
+    const image = panel.querySelector(".atlas-main");
+    image.style.setProperty("--frame", button.firstElementChild.style.getPropertyValue("--frame"));
+    image.setAttribute("aria-label", panel.dataset.layoutId + " " + button.querySelector("strong").textContent);
+    panel.querySelectorAll(".atlas-caption").forEach((label, i) => label.hidden = i !== index);
+  };
+  document.addEventListener("keydown", event => {
+    const button = event.target.closest(stepSelector);
+    if (!button) return;
+    const direction = {ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1}[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const next = direction > 0 ? button.nextElementSibling : button.previousElementSibling;
+    if (next) { select(next); next.focus(); }
+  });
+  document.addEventListener("click", event => {
+    const tile = event.target.closest("[data-atlas-id]");
+    if (tile) return document.getElementById("visual_lab-layout").selectize.setValue(tile.dataset.atlasId);
+    const button = event.target.closest(".layout-atlas button");
+    if (!button) return;
+    if (button.matches(stepSelector)) return select(button);
+    const panel = button.closest(".layout-atlas");
+    const active = panel.querySelector(".atlas-step[aria-pressed=true]");
+    Shiny.setInputValue("visual_lab-atlas_apply", {
+      step: Number(active.dataset.step), key: panel.dataset.source,
+      layout: panel.dataset.layoutId, target: button.dataset.apply
+    }, {priority: "event"});
+    if (matchMedia("(max-width:780px)").matches)
+      panel.closest(".visual-lab-preview-card").scrollIntoView({block: "start"});
   });
 })();

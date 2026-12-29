@@ -37,14 +37,14 @@ ggnv_value_box <- function(title, value, icon = "graph-up") {
 #' @param digits Rounding for numeric columns.
 #' @param ... Passed to DT::datatable.
 #' @keywords internal
-dt_table <- function(df, page_length = 10, digits = 3, ...) {
+dt_table <- function(df, page_length = 10, digits = 3, ..., toolbar = TRUE) {
   df <- as.data.frame(df, check.names = FALSE)
   dt <- DT::datatable(
     df,
-    extensions = "Buttons",
+    extensions = if (toolbar) "Buttons" else character(),
     rownames = FALSE,
     options = list(
-      dom = "Bfrtip",
+      dom = if (toolbar) "Bfrtip" else "frtip",
       buttons = c("copy", "csv", "excel"),
       language = list(search = "搜索", info = "第 _START_ 至 _END_ 项，共 _TOTAL_ 项",
         infoEmpty = "暂无数据", zeroRecords = "无匹配记录", emptyTable = "暂无数据",

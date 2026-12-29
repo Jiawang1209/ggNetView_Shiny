@@ -25,7 +25,8 @@ mod_environment_links_ui <- function(id) {
           c("第一主成分 · eigengene" = "eigengene", "丰度 · abundance" = "abundance")),
         when("input.module_index === 'abundance'",
           shiny::selectInput(ns("module_abundance_type"), "汇总方式", c("总和" = "sum", "均值" = "mean"))),
-        shiny::selectInput(ns("module_layout"), "网络布局", c("circle", "fr", "gephi", "kk", "nicely"))
+        shiny::selectInput(ns("module_layout"), "网络布局", c("circle", "forceatlas2", position_layouts, "fr", "gephi", "pack", "kk", "nicely", "WGCNA")),
+        network_layout_controls(ns, "module_layout")
       ),
       when("input.task === 'triple'",
         shiny::selectInput(ns("triple_graph_id"), "网络对象", character()),

@@ -408,6 +408,7 @@ mod_compare_environment_server <- function(id, registry, section = "both") {
       return(invisible(NULL))
     }
     is_compare <- identical(section, "compare")
+    if (is_compare) network_test_server(input, output, session, registry)
     latest <- shiny::reactiveVal(NULL)
     status <- shiny::reactiveVal("")
     previous_inputs <- NULL
@@ -445,7 +446,7 @@ mod_compare_environment_server <- function(id, registry, section = "both") {
         metadata <- choices("sample_metadata")
         update("multi_matrix_id", matrices[order(names(matrices) != "gallery_grouped_matrix")])
         metadata <- metadata[order(names(metadata) != "gallery_grouped_metadata")]
-        update("multi_group_id", c(metadata, "自动分组（演示）" = ""),
+        update("multi_group_id", c(metadata, "未选择" = ""),
                if (!shiny::isTruthy(shiny::isolate(input$multi_matrix_id))) utils::head(metadata, 1L))
       } else {
         env <- c(choices("env_matrix"), matrices)
@@ -571,10 +572,16 @@ mod_compare_environment_server <- function(id, registry, section = "both") {
         label_offset = input$compare_label_offset,
         label_size = input$compare_label_size
       )
-      graphic_params <- function() list(
-        layout = input$single_layout %||% "fr", layout_module = input$layout_module %||% "adjacent",
-        seed = input$seed %||% 1115L, k_nn = 2L
-      )
+      graphic_params <- function() {
+        if (isTRUE(input$common_positions)) {
+          if (is.null(input$reference_file)) stop("请上传覆盖所有网络节点的坐标表。")
+          return(list(layout_reference = read_layout_reference(input$reference_file$datapath),
+                      seed = input$seed %||% 1115L))
+        }
+        layout <- input$single_layout %||% "fr"
+        c(list(layout = layout, layout_module = if (layout %in% c("forceatlas2", position_layouts)) position_mode(input, layout) else input$layout_module %||% "adjacent",
+               seed = input$seed %||% 1115L, k_nn = 2L), network_layout_params(input, layout))
+      }
       shiny::observeEvent(input$run_compare, attempt({
         if (length(unique(input$compare_graph_ids)) < 2L) stop("请选择至少两个网络。", call. = FALSE)
         items <- lapply(input$compare_graph_ids, get_item, label = "网络")
@@ -693,7 +700,8 @@ mod_compare_environment_server <- function(id, registry, section = "both") {
           params$module_index <- input$module_index %||% "eigengene"
           params$abundance_type <- input$module_abundance_type %||% "sum"
           params$layout <- input$module_layout %||% "circle"
-          params$layout_module <- "adjacent"
+          params$layout_module <- if (params$layout %in% position_layouts) position_mode(input, params$layout) else "adjacent"
+          params <- c(params, network_layout_params(input, params$layout))
           params <- params[!names(params) %in% c("group_layout", "spec_layout", "group_angle",
             "group_arc_angle", "anchor_dist", "nrow", "ncol", "scale_networks", "CorePointSize")]
         } else {
@@ -813,7 +821,7 @@ mod_compare_environment_server <- function(id, registry, section = "both") {
         result <- shiny::req(latest())
         shiny::req(identical(result$tab, tab))
         result$plot
-      })
+      }, execOnResize = TRUE)
     }
     bind_plot("plot", "plot")
     if (!is_compare) bind_plot("plot_adaptive", "adaptive")

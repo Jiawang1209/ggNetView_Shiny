@@ -1,3 +1,4 @@
+source(testthat::test_path("../../R/app_layout_controls.R"))
 source(testthat::test_path("../../R/app_validation.R"))
 source(testthat::test_path("../../R/app_registry.R"))
 source(testthat::test_path("../../R/app_adapters.R"))

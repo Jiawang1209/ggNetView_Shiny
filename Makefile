@@ -1,6 +1,6 @@
 R ?= /usr/local/bin/R
 RSCRIPT ?= /usr/local/bin/Rscript
-OUT ?= ../ggNetView-Shiny-0.3.0.zip
+OUT ?= ../ggNetView-Shiny-0.5.0.zip
 
 .PHONY: shiny-startup shiny-smoke shiny-manual-smoke shiny-browser-smoke shiny-builder-smoke shiny-analysis-smoke shiny-smoke-all shiny-layouts shiny-build shiny-test-helpers shiny-run package-build
 

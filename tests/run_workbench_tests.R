@@ -1,5 +1,6 @@
 # Do not use pkgload::load_all() here. This checkout also contains legacy R sources.
-stopifnot(getNamespaceVersion("ggNetView") == "0.3.0")
+source("tools/workbench_backend.R")
+invisible(workbench_backend())
 args <- commandArgs(trailingOnly = TRUE)
 pattern <- if (length(args)) args[[1]] else "^(app-|workbench-|shiny-|launch$)"
 results <- testthat::test_dir("tests/testthat", filter = pattern,

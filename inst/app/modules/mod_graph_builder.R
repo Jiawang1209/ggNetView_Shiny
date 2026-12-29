@@ -127,6 +127,8 @@ builder_inference_ui <- function(ns) {
       shiny::selectInput(ns("method"), "推断方法", c("cor", "Hmisc", "WGCNA", "SPARCC", "SpiecEasi")),
       shiny::selectInput(ns("transform_method"), "主矩阵变换", builder_transforms())
     ),
+    shiny::checkboxInput(ns("keep_stats"), "保留构网统计量与参数", FALSE),
+    show_if("input.keep_stats", shiny::tags$small("保留样本数和适用的原始及校正 P 值。SPIEC-EASI 不提供逐边 P 值。")),
     show_if("input.builder !== 'matrix'",
       shiny::selectInput(ns("edge_scope"), "候选边范围",
                          c("仅矩阵间" = "cross", "包含矩阵内" = "all")),
@@ -356,6 +358,8 @@ builder_request <- function(input, registry) {
     input$module_method, transform, input$string_score_col, input$string_score_threshold,
     input$edge_scope, input$spiec_method, input$sparcc_R
   )
+  if (mode %in% c("matrix", "double_matrix", "multi_matrix") && isTRUE(input$keep_stats))
+    params$keep_stats <- TRUE
   if (mode != "enrich_go") params$seed <- builder_number(input$seed, "随机种子", integer = TRUE)
   if (!mode %in% c("enrich_go", "pie", "wgcna_tom")) {
     params$top_modules <- builder_number(input$top_modules, "最大模块数", min = 1, integer = TRUE)

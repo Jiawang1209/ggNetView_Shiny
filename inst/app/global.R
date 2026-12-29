@@ -8,12 +8,8 @@ suppressPackageStartupMessages({
 
 app_root <- normalizePath(file.path("..", ".."), mustWork = TRUE)
 options(ggnetview.app_root = app_root)
-# Deliberately resolve the installed package, never the 0.2.0 R files in this checkout.
-if (!requireNamespace("ggNetView", quietly = TRUE) ||
-    getNamespaceVersion("ggNetView") != "0.3.0") {
-  stop("请在当前 R 环境中安装 ggNetView 0.3.0，并重启 R。请勿从 Shiny 目录安装旧版包。", call. = FALSE)
-}
-.ggnetview_backend <- asNamespace("ggNetView")
+sys.source(file.path(app_root, "tools", "workbench_backend.R"), envir = environment())
+.ggnetview_backend <- workbench_backend(app_root)
 backend_version <- as.character(getNamespaceVersion(.ggnetview_backend))
 
 app_limit_mb <- function(key, default) {
